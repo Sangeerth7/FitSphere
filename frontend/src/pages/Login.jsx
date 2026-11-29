@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { FiArrowRight, FiEye, FiEyeOff, FiLock, FiUser } from "react-icons/fi";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import api from "../services/api";
 import { homeForRole, isAuthenticated, saveTokens } from "../utils/auth";
 import { errorText } from "../utils/response";
@@ -192,6 +192,9 @@ export default function Login() {
               >
                 Forgot password?
               </button>
+              <Link to="/register" className="font-semibold text-[#3a7c59] hover:underline">
+                Create member account
+              </Link>
             </div>
           </form>
           <p className="mt-8 text-center text-xs text-[#8fa898]">FitSphere Gym Management System · 2026</p>

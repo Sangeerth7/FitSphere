@@ -170,19 +170,25 @@ export default function Login() {
               Sign in
             </Button>
 
-            <Pressable
-              onPress={() => {
-                setResetError('');
-                setResetMsg('');
-                setResetStep(1);
-                setResetOpen(true);
-              }}
-              style={{ alignSelf: 'center', paddingVertical: 4 }}
-            >
-              <Text style={{ fontSize: 13, fontWeight: '700', color: Colors.primary }}>
-                Forgot password?
-              </Text>
-            </Pressable>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 }}>
+              <Pressable
+                onPress={() => {
+                  setResetError('');
+                  setResetMsg('');
+                  setResetStep(1);
+                  setResetOpen(true);
+                }}
+              >
+                <Text style={{ fontSize: 13, fontWeight: '700', color: Colors.primary }}>
+                  Forgot password?
+                </Text>
+              </Pressable>
+              <Pressable onPress={() => router.push('/register')}>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: Colors.primary }}>
+                  Create member account
+                </Text>
+              </Pressable>
+            </View>
           </View>
 
           <Text style={styles.hint}>
