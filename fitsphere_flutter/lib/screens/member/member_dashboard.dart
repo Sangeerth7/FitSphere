@@ -183,6 +183,15 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
             ),
             const SizedBox(height: 10),
             _QuickLinkTile(
+              icon: Icons.qr_code_2,
+              color: AppColors.primaryDark,
+              bg: AppColors.primaryLight,
+              title: 'My Gym QR Pass (Check In & Out)',
+              subtitle: 'Show your unique pass at the gym scanner when arriving & leaving',
+              onTap: () => _pushAndRefresh(const MemberAttendanceScreen()),
+            ),
+            const SizedBox(height: 10),
+            _QuickLinkTile(
               icon: Icons.card_membership_outlined,
               color: AppColors.primaryDark,
               bg: AppColors.primaryLight,

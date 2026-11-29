@@ -5,6 +5,7 @@ import '../../services/api_client.dart';
 import '../../services/auth_storage.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
+import '../shared/qr_kiosk_scanner.dart';
 import 'trainer_attendance.dart';
 
 class TrainerDashboardScreen extends StatefulWidget {
@@ -157,6 +158,36 @@ class _TrainerDashboardScreenState extends State<TrainerDashboardScreen> {
                 fontSize: 16,
                 fontWeight: FontWeight.w800,
                 color: AppColors.text,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Card(
+              child: ListTile(
+                onTap: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const QrKioskScannerScreen(),
+                    ),
+                  );
+                  if (mounted) _loadData();
+                },
+                leading: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryLight,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(Icons.qr_code_scanner, color: AppColors.primaryDark),
+                ),
+                title: const Text(
+                  'Gym QR Check-In Kiosk',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: const Text(
+                  'Scan member QR passes on entry & exit at the desk',
+                  style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+                ),
+                trailing: const Icon(Icons.chevron_right),
               ),
             ),
             const SizedBox(height: 10),

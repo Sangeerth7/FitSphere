@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:fitsphere_flutter/main.dart';
 import 'package:fitsphere_flutter/utils/workout_split.dart';
+import 'package:fitsphere_flutter/widgets/member_qr_pass_card.dart';
 import 'package:fitsphere_flutter/widgets/workout_split_schedule.dart';
 
 void main() {
@@ -53,5 +54,31 @@ void main() {
     await tester.tap(find.text('Tue · Back'));
     await tester.pump();
     expect(find.text('Pull Up'), findsOneWidget);
+  });
+
+  testWidgets('MemberQrPassCard renders digital QR pass details', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: MemberQrPassCard(
+              member: {
+                'id': 7,
+                'username': 'member1',
+                'qr_token': '12345678-1234-1234-1234-1234567890ab',
+                'qr_payload': 'FITSPHERE-MEMBER:12345678-1234-1234-1234-1234567890ab',
+              },
+              membershipStatus: 'active',
+              planName: 'Gold Performance',
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('My Digital Gym QR Pass'), findsOneWidget);
+    expect(find.text('Gold Performance'), findsOneWidget);
+    expect(find.text('Active'), findsOneWidget);
+    expect(find.text('Pass ID: 12345678...'), findsOneWidget);
   });
 }

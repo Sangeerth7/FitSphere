@@ -5,6 +5,7 @@ import '../../services/api_client.dart';
 import '../../services/auth_storage.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
+import '../shared/qr_kiosk_scanner.dart';
 import '../trainer/trainer_attendance.dart';
 import '../trainer/trainer_diets.dart';
 import '../trainer/trainer_workouts.dart';
@@ -165,6 +166,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               ),
             ),
             const SizedBox(height: 10),
+            _ModuleTile(
+              icon: Icons.qr_code_scanner,
+              color: AppColors.primaryDark,
+              bg: AppColors.primaryLight,
+              title: 'Gym QR Check-In Kiosk',
+              subtitle: 'Shared entrance scanner for member entry & exit',
+              onTap: () => _pushScreen(const QrKioskScannerScreen()),
+            ),
             _ModuleTile(
               icon: Icons.badge_outlined,
               color: AppColors.violet,

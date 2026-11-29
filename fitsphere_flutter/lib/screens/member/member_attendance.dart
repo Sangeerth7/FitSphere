@@ -4,6 +4,7 @@ import '../../core/theme.dart';
 import '../../services/api_client.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
+import '../../widgets/member_qr_pass_card.dart';
 
 class MemberAttendanceScreen extends StatefulWidget {
   const MemberAttendanceScreen({super.key});
@@ -16,6 +17,8 @@ class _MemberAttendanceScreenState extends State<MemberAttendanceScreen> {
   bool _loading = true;
   bool _marking = false;
   int? _memberId;
+  Map<String, dynamic>? _member;
+  Map<String, dynamic>? _activeEnrollment;
   String? _error;
   String? _message;
   List<Map<String, dynamic>> _attendance = [];
@@ -45,19 +48,31 @@ class _MemberAttendanceScreenState extends State<MemberAttendanceScreen> {
   Future<void> _loadData() async {
     setState(() {
       _error = null;
-      if (_attendance.isEmpty) _loading = true;
+      if (_attendance.isEmpty && _member == null) _loading = true;
     });
     try {
       final results = await Future.wait([
         ApiClient.instance.fetchAll('attendance/'),
         ApiClient.instance.dio.get('me/'),
+        ApiClient.instance.fetchAll('enrollments/'),
       ]);
       if (!mounted) return;
       final meData = (results[1] as dynamic).data as Map<String, dynamic>? ?? {};
       final member = meData['member'] as Map<String, dynamic>?;
+      final enrollments = results[2] as List<Map<String, dynamic>>;
+      Map<String, dynamic>? activeEnr;
+      for (final e in enrollments) {
+        if (e['status'] == 'active') {
+          activeEnr = e;
+          break;
+        }
+      }
+      activeEnr ??= enrollments.isEmpty ? null : enrollments.first;
       setState(() {
         _attendance = results[0] as List<Map<String, dynamic>>;
+        _member = member;
         _memberId = member?['id'] is int ? member!['id'] as int : _memberId;
+        _activeEnrollment = activeEnr;
         _loading = false;
       });
     } catch (e) {
@@ -170,6 +185,17 @@ class _MemberAttendanceScreenState extends State<MemberAttendanceScreen> {
               StatusBanner(message: _error!, isError: true),
             ],
             const SizedBox(height: 16),
+            if (_member != null) ...[
+              MemberQrPassCard(
+                member: _member!,
+                membershipStatus: _activeEnrollment?['status']?.toString(),
+                planName: _activeEnrollment?['plan_name']?.toString(),
+                onMemberUpdated: (updated) {
+                  if (mounted) setState(() => _member = updated);
+                },
+              ),
+              const SizedBox(height: 14),
+            ],
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(18),

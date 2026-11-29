@@ -11,6 +11,7 @@ import '../member/member_dashboard.dart';
 import '../member/member_diet.dart';
 import '../member/member_profile.dart';
 import '../member/member_workout.dart';
+import '../shared/qr_kiosk_scanner.dart';
 import '../trainer/trainer_attendance.dart';
 import '../trainer/trainer_dashboard.dart';
 import '../trainer/trainer_diets.dart';
@@ -117,6 +118,17 @@ class _TrainerShellState extends State<TrainerShell> {
         title: const Text('FitSphere Trainer'),
         actions: [
           IconButton(
+            tooltip: 'QR Kiosk Scanner',
+            icon: const Icon(Icons.qr_code_scanner),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const QrKioskScannerScreen(),
+                ),
+              );
+            },
+          ),
+          IconButton(
             tooltip: 'Attendance',
             icon: const Icon(Icons.how_to_reg_outlined),
             onPressed: () {
@@ -204,6 +216,17 @@ class _AdminShellState extends State<AdminShell> {
       appBar: AppBar(
         title: const Text('FitSphere Admin'),
         actions: [
+          IconButton(
+            tooltip: 'QR Kiosk Scanner',
+            icon: const Icon(Icons.qr_code_scanner),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const QrKioskScannerScreen(),
+                ),
+              );
+            },
+          ),
           IconButton(
             onPressed: widget.onLogout,
             icon: const Icon(Icons.logout),

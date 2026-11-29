@@ -4,6 +4,7 @@ import '../../core/theme.dart';
 import '../../services/api_client.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
+import '../shared/qr_kiosk_scanner.dart';
 
 class TrainerAttendanceScreen extends StatefulWidget {
   const TrainerAttendanceScreen({super.key});
@@ -289,15 +290,32 @@ class _TrainerAttendanceScreenState extends State<TrainerAttendanceScreen> {
           SectionHeader(
             eyebrow: 'SESSION LOGS',
             title: 'Attendance',
-            subtitle: 'Record member check-ins and session check-outs',
-            trailing: ElevatedButton.icon(
-              onPressed: () => _openMarkSheet(),
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Mark'),
-              style: ElevatedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                minimumSize: Size.zero,
-              ),
+            subtitle: 'Record member check-ins, check-outs, or open QR kiosk',
+            trailing: Wrap(
+              spacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const QrKioskScannerScreen(),
+                      ),
+                    );
+                    if (mounted) _loadData();
+                  },
+                  icon: const Icon(Icons.qr_code_scanner, size: 18),
+                  label: const Text('QR Kiosk'),
+                ),
+                ElevatedButton.icon(
+                  onPressed: () => _openMarkSheet(),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Mark'),
+                  style: ElevatedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    minimumSize: Size.zero,
+                  ),
+                ),
+              ],
             ),
           ),
           if (_message != null) ...[

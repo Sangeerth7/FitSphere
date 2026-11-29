@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme.dart';
 import '../../services/auth_storage.dart';
 import '../../widgets/common.dart';
+import '../shared/qr_kiosk_scanner.dart';
 import '../trainer/trainer_attendance.dart';
 import '../trainer/trainer_diets.dart';
 import '../trainer/trainer_workouts.dart';
@@ -38,6 +39,13 @@ class AdminMoreScreen extends StatelessWidget {
         Card(
           child: Column(
             children: [
+              ListTile(
+                leading: const Icon(Icons.qr_code_scanner, color: AppColors.primaryDark),
+                title: const Text('Gym QR Check-In Scanner'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _open(context, const QrKioskScannerScreen()),
+              ),
+              const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.badge_outlined, color: AppColors.violet),
                 title: const Text('Trainers & Salaries'),
