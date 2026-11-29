@@ -1,6 +1,9 @@
-import { FiMenu } from "react-icons/fi";
+import { useState } from "react";
+import { FiKey, FiMenu } from "react-icons/fi";
 import { useLocation } from "react-router-dom";
 import { getRole, getUsername } from "../utils/auth";
+import Modal from "./ui/Modal";
+import { ChangePasswordForm } from "./ChangePasswordCard";
 
 const routeLabels = [
   ["/trainer/members", "My Members"],
@@ -36,8 +39,10 @@ export default function Navbar({ onMenu }) {
   const username = getUsername();
   const role = getRole();
   const location = useLocation();
+  const [pwOpen, setPwOpen] = useState(false);
 
   return (
+    <>
     <header className="flex h-16 shrink-0 items-center justify-between border-b border-[#e8ede9] bg-white px-4 sm:px-6">
       <div className="flex items-center gap-3">
         <button
@@ -55,6 +60,14 @@ export default function Navbar({ onMenu }) {
       </div>
 
       <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={() => setPwOpen(true)}
+          title="Change password"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#d1ddd3] bg-white px-2.5 py-1 text-xs font-semibold text-[#4a5c4f] transition hover:bg-[#f5f7f5]"
+        >
+          <FiKey size={13} /> <span className="hidden sm:inline">Password</span>
+        </button>
         <span className="hidden rounded-full border border-[#d1ddd3] bg-[#f5f7f5] px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[#3a7c59] sm:inline-flex">
           {role || "guest"}
         </span>
@@ -66,5 +79,11 @@ export default function Navbar({ onMenu }) {
         </div>
       </div>
     </header>
+    {pwOpen && (
+      <Modal title="Change password" eyebrow="Account Security" onClose={() => setPwOpen(false)} size="sm">
+        <ChangePasswordForm />
+      </Modal>
+    )}
+    </>
   );
 }

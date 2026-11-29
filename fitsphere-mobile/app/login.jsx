@@ -9,6 +9,7 @@ import { Feather } from '@expo/vector-icons';
 import Button from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import Alert from '../components/ui/Alert';
+import Modal from '../components/ui/Modal';
 import api from '../services/api';
 import { saveTokens, homeForRole } from '../utils/auth';
 import { errorText } from '../utils/response';
@@ -21,6 +22,17 @@ export default function Login() {
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  // Forgot/Reset Password modal state
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetStep, setResetStep] = useState(1);
+  const [resetId, setResetId] = useState('');
+  const [resetUid, setResetUid] = useState('');
+  const [resetToken, setResetToken] = useState('');
+  const [resetNewPw, setResetNewPw] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetError, setResetError] = useState('');
+  const [resetMsg, setResetMsg] = useState('');
 
   const handleLogin = async () => {
     if (!username.trim() || !password) {
@@ -37,6 +49,53 @@ export default function Login() {
       setError(errorText(err, 'Invalid username or password.'));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleRequestReset = async () => {
+    setResetError('');
+    setResetMsg('');
+    const id = resetId.trim();
+    if (!id) {
+      setResetError('Enter your username or email.');
+      return;
+    }
+    setResetBusy(true);
+    try {
+      const payload = id.includes('@') ? { email: id } : { username: id };
+      const { data } = await api.post('password-reset/', payload);
+      setResetMsg(data?.message || 'Reset instructions sent. Enter your UID & token.');
+      setResetStep(2);
+    } catch (err) {
+      setResetError(errorText(err, 'Could not request password reset.'));
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  const handleConfirmReset = async () => {
+    setResetError('');
+    setResetMsg('');
+    if (!resetUid.trim() || !resetToken.trim() || resetNewPw.length < 6) {
+      setResetError('Enter UID, token, and a new password (min 6 chars).');
+      return;
+    }
+    setResetBusy(true);
+    try {
+      const { data } = await api.post('password-reset/confirm/', {
+        uid: resetUid.trim(),
+        token: resetToken.trim(),
+        new_password: resetNewPw,
+      });
+      setResetMsg(data?.message || 'Password updated! You can now sign in.');
+      setResetStep(1);
+      setResetUid('');
+      setResetToken('');
+      setResetNewPw('');
+    } catch (err) {
+      setResetError(errorText(err, 'Invalid or expired reset token.'));
+    } finally {
+      setResetBusy(false);
     }
   };
 
@@ -110,6 +169,20 @@ export default function Login() {
             <Button onPress={handleLogin} loading={loading}>
               Sign in
             </Button>
+
+            <Pressable
+              onPress={() => {
+                setResetError('');
+                setResetMsg('');
+                setResetStep(1);
+                setResetOpen(true);
+              }}
+              style={{ alignSelf: 'center', paddingVertical: 4 }}
+            >
+              <Text style={{ fontSize: 13, fontWeight: '700', color: Colors.primary }}>
+                Forgot password?
+              </Text>
+            </Pressable>
           </View>
 
           <Text style={styles.hint}>
@@ -117,6 +190,52 @@ export default function Login() {
           </Text>
         </View>
       </ScrollView>
+
+      <Modal
+        visible={resetOpen}
+        title="Reset Password"
+        eyebrow={resetStep === 1 ? 'Step 1 · Request Reset' : 'Step 2 · Confirm Token'}
+        onClose={() => setResetOpen(false)}
+      >
+        <View style={{ gap: 12, paddingBottom: 20 }}>
+          {resetMsg ? <Alert variant="success">{resetMsg}</Alert> : null}
+          {resetError ? <Alert variant="error">{resetError}</Alert> : null}
+
+          {resetStep === 1 ? (
+            <>
+              <Field
+                label="Username or Email"
+                value={resetId}
+                onChangeText={setResetId}
+                autoCapitalize="none"
+                placeholder="member@email.com or username"
+              />
+              <Button onPress={handleRequestReset} loading={resetBusy}>
+                Send Reset Token
+              </Button>
+              <Pressable onPress={() => setResetStep(2)} style={{ alignSelf: 'center', paddingVertical: 4 }}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: Colors.primary }}>
+                  Already have UID &amp; token?
+                </Text>
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <Field label="UID" value={resetUid} onChangeText={setResetUid} autoCapitalize="none" />
+              <Field label="Reset Token" value={resetToken} onChangeText={setResetToken} autoCapitalize="none" />
+              <Field label="New Password" value={resetNewPw} onChangeText={setResetNewPw} secureTextEntry />
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <Button variant="secondary" onPress={() => setResetStep(1)} style={{ flex: 1 }}>
+                  Back
+                </Button>
+                <Button onPress={handleConfirmReset} loading={resetBusy} style={{ flex: 1 }}>
+                  Reset Password
+                </Button>
+              </View>
+            </>
+          )}
+        </View>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }

@@ -17,6 +17,7 @@ import PageHeader from '../../components/ui/PageHeader';
 import Button from '../../components/ui/Button';
 import Alert from '../../components/ui/Alert';
 import Field from '../../components/ui/Field';
+import ChangePasswordSection from '../../components/ChangePasswordSection';
 import api from '../../services/api';
 import { logout } from '../../utils/auth';
 import { errorText } from '../../utils/response';
@@ -397,6 +398,8 @@ export default function Profile() {
                 <Button onPress={handleSave} loading={saving} variant="primary">
                   Save Changes
                 </Button>
+
+                <ChangePasswordSection />
 
                 <Button onPress={handleLogout} variant="secondary">
                   Sign Out

@@ -12,6 +12,7 @@ import { Feather } from '@expo/vector-icons';
 import { Colors, Radius, Shadow } from '../../constants/theme';
 import PageHeader from '../../components/ui/PageHeader';
 import Button from '../../components/ui/Button';
+import ChangePasswordSection from '../../components/ChangePasswordSection';
 import { logout } from '../../utils/auth';
 
 export default function MoreMenuScreen() {
@@ -115,6 +116,8 @@ export default function MoreMenuScreen() {
 
         {/* Logout Section */}
         <View style={styles.logoutSection}>
+          <ChangePasswordSection />
+
           <View style={styles.accountInfoCard}>
             <View style={styles.accountIcon}>
               <Feather name="shield" size={18} color={Colors.primary} />

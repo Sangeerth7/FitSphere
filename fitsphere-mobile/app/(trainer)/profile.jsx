@@ -17,6 +17,7 @@ import Button from '../../components/ui/Button';
 import Alert from '../../components/ui/Alert';
 import Badge from '../../components/ui/Badge';
 import Field from '../../components/ui/Field';
+import ChangePasswordSection from '../../components/ChangePasswordSection';
 import { Colors, Radius, Shadow } from '../../constants/theme';
 import api from '../../services/api';
 import { logout } from '../../utils/auth';
@@ -250,6 +251,8 @@ export default function TrainerProfile() {
               </Button>
             </View>
           ) : null}
+
+          <ChangePasswordSection />
 
           <View style={[styles.logoutCard, Shadow.card]}>
             <View style={styles.logoutHeader}>

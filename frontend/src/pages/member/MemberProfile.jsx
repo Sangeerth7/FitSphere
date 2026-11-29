@@ -4,6 +4,7 @@ import Button from "../../components/ui/Button";
 import Alert from "../../components/ui/Alert";
 import Card, { CardBody } from "../../components/ui/Card";
 import { Field, SelectField } from "../../components/ui/Field";
+import ChangePasswordCard from "../../components/ChangePasswordCard";
 import api from "../../services/api";
 import { errorText } from "../../utils/response";
 
@@ -236,6 +237,8 @@ export default function MemberProfile() {
           </div>
         </form>
       )}
+
+      <ChangePasswordCard />
     </div>
   );
 }

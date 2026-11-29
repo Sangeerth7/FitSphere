@@ -4,6 +4,10 @@ import { Navigate, useNavigate } from "react-router-dom";
 import api from "../services/api";
 import { homeForRole, isAuthenticated, saveTokens } from "../utils/auth";
 import { errorText } from "../utils/response";
+import Modal from "../components/ui/Modal";
+import Alert from "../components/ui/Alert";
+import Button from "../components/ui/Button";
+import { Field } from "../components/ui/Field";
 
 export default function Login() {
   const navigate = useNavigate();
@@ -11,6 +15,17 @@ export default function Login() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [showPass, setShowPass] = useState(false);
+
+  // Forgot/Reset Password state
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetStep, setResetStep] = useState(1);
+  const [resetIdentifier, setResetIdentifier] = useState("");
+  const [resetUid, setResetUid] = useState("");
+  const [resetToken, setResetToken] = useState("");
+  const [resetNewPw, setResetNewPw] = useState("");
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetError, setResetError] = useState("");
+  const [resetMsg, setResetMsg] = useState("");
 
   if (isAuthenticated()) {
     return <Navigate to={homeForRole()} replace />;
@@ -28,6 +43,47 @@ export default function Login() {
       setError(errorText(err, "Login failed. Check your credentials and try again."));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const requestReset = async (e) => {
+    e.preventDefault();
+    setResetBusy(true);
+    setResetError("");
+    setResetMsg("");
+    try {
+      const id = resetIdentifier.trim();
+      const payload = id.includes("@") ? { email: id } : { username: id };
+      const { data } = await api.post("password-reset/", payload);
+      setResetMsg(data?.message || "Reset token dispatched. Enter the UID and token below.");
+      setResetStep(2);
+    } catch (err) {
+      setResetError(errorText(err, "Could not request password reset."));
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  const confirmReset = async (e) => {
+    e.preventDefault();
+    setResetBusy(true);
+    setResetError("");
+    setResetMsg("");
+    try {
+      const { data } = await api.post("password-reset/confirm/", {
+        uid: resetUid.trim(),
+        token: resetToken.trim(),
+        new_password: resetNewPw,
+      });
+      setResetMsg(data?.message || "Password reset! You can now sign in.");
+      setResetStep(1);
+      setResetUid("");
+      setResetToken("");
+      setResetNewPw("");
+    } catch (err) {
+      setResetError(errorText(err, "Could not reset password."));
+    } finally {
+      setResetBusy(false);
     }
   };
 
@@ -123,10 +179,75 @@ export default function Login() {
             >
               {loading ? "Signing in…" : <>Enter workspace <FiArrowRight size={16} /></>}
             </button>
+            <div className="flex items-center justify-between text-xs pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setResetError("");
+                  setResetMsg("");
+                  setResetStep(1);
+                  setResetOpen(true);
+                }}
+                className="font-semibold text-[#3a7c59] hover:underline"
+              >
+                Forgot password?
+              </button>
+            </div>
           </form>
           <p className="mt-8 text-center text-xs text-[#8fa898]">FitSphere Gym Management System · 2026</p>
         </div>
       </div>
+
+      {resetOpen && (
+        <Modal
+          title="Reset password"
+          eyebrow={resetStep === 1 ? "Step 1 · Request reset" : "Step 2 · Enter token"}
+          onClose={() => setResetOpen(false)}
+          size="sm"
+        >
+          <div className="space-y-4">
+            <Alert variant="success">{resetMsg}</Alert>
+            <Alert>{resetError}</Alert>
+            {resetStep === 1 ? (
+              <form onSubmit={requestReset} className="space-y-4">
+                <Field
+                  label="Username or Email"
+                  value={resetIdentifier}
+                  onChange={(e) => setResetIdentifier(e.target.value)}
+                  placeholder="member@example.com or username"
+                  required
+                />
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setResetStep(2)}
+                    className="text-xs font-semibold text-[#3a7c59] hover:underline"
+                  >
+                    Already have a token?
+                  </button>
+                  <Button type="submit" loading={resetBusy}>Send reset token</Button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={confirmReset} className="space-y-4">
+                <Field label="UID" value={resetUid} onChange={(e) => setResetUid(e.target.value)} required />
+                <Field label="Reset Token" value={resetToken} onChange={(e) => setResetToken(e.target.value)} required />
+                <Field label="New Password" type="password" minLength={6} value={resetNewPw} onChange={(e) => setResetNewPw(e.target.value)} required />
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setResetStep(1)}
+                    className="text-xs font-semibold text-[#6b7f72] hover:underline"
+                  >
+                    Back
+                  </button>
+                  <Button type="submit" loading={resetBusy}>Confirm reset</Button>
+                </div>
+              </form>
+            )}
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
