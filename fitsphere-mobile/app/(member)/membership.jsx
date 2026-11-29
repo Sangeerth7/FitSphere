@@ -14,6 +14,7 @@ import { Feather } from '@expo/vector-icons';
 import PageHeader from '../../components/ui/PageHeader';
 import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
+import Field from '../../components/ui/Field';
 import Alert from '../../components/ui/Alert';
 import Modal from '../../components/ui/Modal';
 import EmptyState from '../../components/ui/EmptyState';
@@ -36,7 +37,7 @@ function getBadgeVariant(status) {
   const s = String(status || '').toLowerCase();
   if (s === 'active' || s === 'paid') return 'green';
   if (s === 'expired' || s === 'failed' || s === 'cancelled') return 'rose';
-  if (s === 'pending') return 'amber';
+  if (s === 'pending' || s === 'pending_payment') return 'amber';
   return 'slate';
 }
 
@@ -67,11 +68,15 @@ export default function Membership() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
-  // Self-enroll / upgrade modal
+  // Self-enroll / payment modal
   const [selectedPlan, setSelectedPlan] = useState(null);
+  const [payEnrollment, setPayEnrollment] = useState(null);
+  const [payAmount, setPayAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('upi');
   const [submitting, setSubmitting] = useState(false);
+  const [renewing, setRenewing] = useState(false);
   const [modalError, setModalError] = useState('');
+  const [receipt, setReceipt] = useState(null);
 
   const loadData = useCallback(async () => {
     setError('');
@@ -110,7 +115,11 @@ export default function Membership() {
   };
 
   const currentEnrollment = useMemo(
-    () => enrollments.find((e) => e.status === 'active') || enrollments[0] || null,
+    () =>
+      enrollments.find((e) => e.status === 'active') ||
+      enrollments.find((e) => e.status === 'pending_payment') ||
+      enrollments[0] ||
+      null,
     [enrollments]
   );
 
@@ -141,21 +150,74 @@ export default function Membership() {
         member: memberId,
         plan: selectedPlan.id,
         start_date: today,
-        status: 'active',
       });
-      const { data: payment } = await api.post('payments/', {
+      await api.post('payments/', {
         enrollment: enrollment.id,
         payment_method: paymentMethod,
-        status: 'paid',
       });
-      setEnrollments((prev) => [enrollment, ...prev]);
-      setPayments((prev) => [payment, ...prev]);
-      setMessage(`Enrolled in ${selectedPlan.name} (${titleCase(selectedPlan.tier || 'silver')})!`);
+      setMessage(
+        `Submitted ${selectedPlan.name} enrollment & payment for admin approval.`
+      );
       setSelectedPlan(null);
+      await loadData();
     } catch (err) {
       setModalError(errorText(err, 'Could not complete enrollment. Please try again.'));
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handlePayDue = async () => {
+    if (!payEnrollment) return;
+    setSubmitting(true);
+    setModalError('');
+    setMessage('');
+    try {
+      const payload = {
+        enrollment: payEnrollment.id,
+        payment_method: paymentMethod,
+      };
+      if (payAmount.trim() && parseFloat(payAmount) > 0) {
+        payload.amount = parseFloat(payAmount).toFixed(2);
+      }
+      await api.post('payments/', payload);
+      setMessage('Payment submitted as Pending for admin verification.');
+      setPayEnrollment(null);
+      await loadData();
+    } catch (err) {
+      setModalError(errorText(err, 'Could not submit payment.'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRenew = async () => {
+    if (!currentEnrollment) return;
+    setRenewing(true);
+    setError('');
+    setMessage('');
+    try {
+      const { data: renewed } = await api.post(`enrollments/${currentEnrollment.id}/renew/`);
+      setMessage(
+        `Renewal created (${formatDate(renewed.start_date)} – ${formatDate(renewed.end_date)}). Submit payment to activate.`
+      );
+      await loadData();
+      setPayEnrollment(renewed);
+      setPayAmount(String(renewed.due_amount || renewed.total_amount || ''));
+    } catch (err) {
+      setError(errorText(err, 'Could not renew membership.'));
+    } finally {
+      setRenewing(false);
+    }
+  };
+
+  const openReceipt = async (payment) => {
+    setError('');
+    try {
+      const { data: rec } = await api.get(`payments/${payment.id}/receipt/`);
+      setReceipt(rec);
+    } catch (err) {
+      setError(errorText(err, 'Unable to load receipt.'));
     }
   };
 
@@ -178,7 +240,7 @@ export default function Membership() {
         <PageHeader
           eyebrow="MEMBERSHIP"
           title="My Membership"
-          description="Track your active tier, remaining days, benefits, and payment receipts"
+          description="Track your tier, GST billing & due balance, renewals, and receipts"
         />
 
         {message ? <Alert variant="success">{message}</Alert> : null}
@@ -191,9 +253,9 @@ export default function Membership() {
           </View>
         ) : (
           <>
-            {/* Active Subscription Card */}
+            {/* Active / Pending Subscription Card */}
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Active Subscription</Text>
+              <Text style={styles.sectionTitle}>Current Subscription</Text>
               {currentEnrollment ? (
                 <View style={[styles.planCard, Shadow.card]}>
                   <View style={styles.planHeader}>
@@ -214,16 +276,20 @@ export default function Membership() {
                         </View>
                         <Text style={styles.planTitle}>{currentEnrollment.plan_name}</Text>
                         <Text style={styles.planDuration}>
-                          {currentEnrollment.duration_months
-                            ? `${currentEnrollment.duration_months} ${currentEnrollment.duration_months === 1 ? 'Month' : 'Months'} Membership`
-                            : 'Custom Duration'}
+                          {formatDate(currentEnrollment.start_date)} – {formatDate(currentEnrollment.end_date)}
                         </Text>
                       </View>
                     </View>
                   </View>
 
+                  {currentEnrollment.status === 'pending_payment' ? (
+                    <Alert variant="warning">
+                      Awaiting payment confirmation by admin before check-in activates.
+                    </Alert>
+                  ) : null}
+
                   {/* Validity Progress Bar */}
-                  {progress ? (
+                  {progress && currentEnrollment.status === 'active' ? (
                     <View style={styles.validityBox}>
                       <View style={styles.validityTop}>
                         <Text style={styles.validityLabel}>Membership Validity</Text>
@@ -250,27 +316,56 @@ export default function Membership() {
                     </View>
                   ) : null}
 
-                  <View style={styles.divider} />
+                  {/* Billing Breakdown */}
+                  <View style={styles.billingCard}>
+                    <View style={styles.billingRow}>
+                      <Text style={styles.billingKey}>Plan Price</Text>
+                      <Text style={styles.billingVal}>₹{Number(currentEnrollment.subtotal_amount ?? currentEnrollment.plan_price ?? 0).toLocaleString('en-IN')}</Text>
+                    </View>
+                    <View style={styles.billingRow}>
+                      <Text style={styles.billingKey}>Discount</Text>
+                      <Text style={styles.billingVal}>−₹{Number(currentEnrollment.discount_amount ?? 0).toLocaleString('en-IN')}</Text>
+                    </View>
+                    <View style={styles.billingRow}>
+                      <Text style={styles.billingKey}>GST ({currentEnrollment.gst_rate ?? 18}%)</Text>
+                      <Text style={styles.billingVal}>+₹{Number(currentEnrollment.gst_amount ?? 0).toLocaleString('en-IN')}</Text>
+                    </View>
+                    <View style={[styles.billingRow, styles.billingTotalRow]}>
+                      <Text style={styles.billingTotalLabel}>Paid / Total</Text>
+                      <Text style={styles.billingTotalVal}>
+                        ₹{Number(currentEnrollment.paid_amount ?? 0).toLocaleString('en-IN')} / ₹{Number(currentEnrollment.total_amount ?? currentEnrollment.plan_price ?? 0).toLocaleString('en-IN')}
+                      </Text>
+                    </View>
+                    {Number(currentEnrollment.due_amount || 0) > 0 ? (
+                      <View style={styles.billingRow}>
+                        <Text style={[styles.billingKey, { color: Colors.amber, fontWeight: '700' }]}>Due Remaining</Text>
+                        <Text style={[styles.billingVal, { color: Colors.amber }]}>₹{Number(currentEnrollment.due_amount).toLocaleString('en-IN')}</Text>
+                      </View>
+                    ) : null}
+                  </View>
 
-                  <View style={styles.planMetaGrid}>
-                    <View style={styles.metaItem}>
-                      <Text style={styles.metaLabel}>PRICE</Text>
-                      <Text style={styles.metaValueHighlight}>
-                        ₹{Number(currentEnrollment.plan_price || 0).toLocaleString('en-IN')}
-                      </Text>
-                    </View>
-                    <View style={styles.metaItem}>
-                      <Text style={styles.metaLabel}>START DATE</Text>
-                      <Text style={styles.metaValue}>
-                        {formatDate(currentEnrollment.start_date)}
-                      </Text>
-                    </View>
-                    <View style={styles.metaItem}>
-                      <Text style={styles.metaLabel}>END DATE</Text>
-                      <Text style={styles.metaValue}>
-                        {formatDate(currentEnrollment.end_date)}
-                      </Text>
-                    </View>
+                  <View style={styles.actionRow}>
+                    {Number(currentEnrollment.due_amount || 0) > 0 ? (
+                      <Button
+                        onPress={() => {
+                          setModalError('');
+                          setPaymentMethod('upi');
+                          setPayAmount(String(currentEnrollment.due_amount));
+                          setPayEnrollment(currentEnrollment);
+                        }}
+                        style={{ flex: 1 }}
+                      >
+                        Pay Due ₹{Number(currentEnrollment.due_amount).toLocaleString('en-IN')}
+                      </Button>
+                    ) : null}
+                    <Button
+                      variant="secondary"
+                      loading={renewing}
+                      onPress={handleRenew}
+                      style={{ flex: 1 }}
+                    >
+                      Renew Plan
+                    </Button>
                   </View>
 
                   {Array.isArray(currentEnrollment.plan_benefits) &&
@@ -290,85 +385,52 @@ export default function Membership() {
                 <EmptyState
                   icon={(props) => <Feather name="credit-card" {...props} />}
                   title="No Active Membership"
-                  description="Choose a Silver, Gold, or Platinum tier below to activate your gym membership."
+                  description="Choose a Silver, Gold, or Platinum tier below to request enrollment."
                 />
               )}
             </View>
 
             {/* Available Subscription Tiers */}
-            {availablePlans.length > 0 ? (
+            {!currentEnrollment && availablePlans.length > 0 ? (
               <View style={styles.section}>
                 <View style={styles.sectionTitleRow}>
                   <Text style={styles.sectionTitle}>Gym Subscription Tiers</Text>
                   <Badge variant="green">{availablePlans.length} Plans</Badge>
                 </View>
 
-                {availablePlans.map((plan) => {
-                  const isCurrent =
-                    currentEnrollment &&
-                    currentEnrollment.status === 'active' &&
-                    currentEnrollment.plan === plan.id;
-
-                  return (
-                    <View
-                      key={plan.id}
-                      style={[
-                        styles.tierCard,
-                        Shadow.card,
-                        isCurrent && styles.tierCardActive,
-                      ]}
-                    >
-                      <View style={styles.tierCardHeader}>
-                        <View style={{ flex: 1 }}>
-                          <View style={styles.tierBadges}>
-                            <Badge variant={getTierVariant(plan.tier)}>
-                              {titleCase(plan.tier || 'silver')}
-                            </Badge>
-                            {isCurrent ? <Badge variant="green">Current Plan</Badge> : null}
-                          </View>
-                          <Text style={styles.tierCardName}>{plan.name}</Text>
-                        </View>
-                        <View style={{ alignItems: 'flex-end' }}>
-                          <Text style={styles.tierCardPrice}>
-                            ₹{Number(plan.price || 0).toLocaleString('en-IN')}
-                          </Text>
-                          <Text style={styles.tierCardDuration}>
-                            {plan.duration_months}{' '}
-                            {plan.duration_months === 1 ? 'month' : 'months'}
-                          </Text>
-                        </View>
+                {availablePlans.map((plan) => (
+                  <View key={plan.id} style={[styles.tierCard, Shadow.card]}>
+                    <View style={styles.tierCardHeader}>
+                      <View style={{ flex: 1 }}>
+                        <Badge variant={getTierVariant(plan.tier)}>
+                          {titleCase(plan.tier || 'silver')}
+                        </Badge>
+                        <Text style={styles.tierCardName}>{plan.name}</Text>
                       </View>
-
-                      {plan.description ? (
-                        <Text style={styles.tierDesc}>{plan.description}</Text>
-                      ) : null}
-
-                      {Array.isArray(plan.benefits) && plan.benefits.length > 0 ? (
-                        <View style={styles.benefitsBox}>
-                          {plan.benefits.map((b, idx) => (
-                            <View key={idx} style={styles.benefitItem}>
-                              <Feather name="check" size={13} color={Colors.primary} />
-                              <Text style={styles.benefitText}>{b}</Text>
-                            </View>
-                          ))}
-                        </View>
-                      ) : null}
-
-                      {!isCurrent ? (
-                        <Button
-                          variant={plan.tier === 'platinum' || plan.tier === 'gold' ? 'primary' : 'secondary'}
-                          onPress={() => {
-                            setModalError('');
-                            setPaymentMethod('upi');
-                            setSelectedPlan(plan);
-                          }}
-                        >
-                          {currentEnrollment?.status === 'active' ? 'Switch / Renew Plan' : 'Enroll Now'}
-                        </Button>
-                      ) : null}
+                      <View style={{ alignItems: 'flex-end' }}>
+                        <Text style={styles.tierCardPrice}>
+                          ₹{Number(plan.price || 0).toLocaleString('en-IN')}
+                        </Text>
+                        <Text style={styles.tierCardDuration}>
+                          {plan.duration_months} mo · +18% GST
+                        </Text>
+                      </View>
                     </View>
-                  );
-                })}
+                    {plan.description ? (
+                      <Text style={styles.tierDesc}>{plan.description}</Text>
+                    ) : null}
+                    <Button
+                      variant={plan.tier === 'platinum' || plan.tier === 'gold' ? 'primary' : 'secondary'}
+                      onPress={() => {
+                        setModalError('');
+                        setPaymentMethod('upi');
+                        setSelectedPlan(plan);
+                      }}
+                    >
+                      Enroll Now
+                    </Button>
+                  </View>
+                ))}
               </View>
             ) : null}
 
@@ -378,7 +440,7 @@ export default function Membership() {
                 <Text style={styles.sectionTitle}>Payment History</Text>
                 {payments.length > 0 ? (
                   <Badge variant="slate">
-                    Total ₹{Math.round(totalPaid).toLocaleString('en-IN')}
+                    Paid ₹{Math.round(totalPaid).toLocaleString('en-IN')}
                   </Badge>
                 ) : null}
               </View>
@@ -392,15 +454,21 @@ export default function Membership() {
               ) : (
                 <View style={styles.paymentsList}>
                   {payments.map((p, idx) => (
-                    <View key={p.id ?? idx} style={[styles.paymentCard, Shadow.card]}>
+                    <Pressable
+                      key={p.id ?? idx}
+                      onPress={() => openReceipt(p)}
+                      style={[styles.paymentCard, Shadow.card]}
+                    >
                       <View style={styles.paymentLeft}>
                         <View style={styles.paymentIcon}>
-                          <Feather name="credit-card" size={16} color={Colors.primaryDark} />
+                          <Feather name="file-text" size={16} color={Colors.primaryDark} />
                         </View>
                         <View style={{ flex: 1 }}>
-                          <Text style={styles.paymentPlan}>{p.plan_name || 'Membership'}</Text>
+                          <Text style={styles.paymentPlan}>
+                            {p.plan_name || 'Membership'} {p.receipt_number ? `· ${p.receipt_number}` : ''}
+                          </Text>
                           <Text style={styles.paymentMeta}>
-                            {titleCase(p.payment_method)} · {formatDate(p.payment_date || p.created_at)}
+                            {titleCase(p.payment_method)} · {formatDate(p.payment_date || p.created_at)} · Tap for receipt
                           </Text>
                         </View>
                       </View>
@@ -410,7 +478,7 @@ export default function Membership() {
                         </Text>
                         <Badge variant={getBadgeVariant(p.status)}>{titleCase(p.status)}</Badge>
                       </View>
-                    </View>
+                    </Pressable>
                   ))}
                 </View>
               )}
@@ -419,7 +487,7 @@ export default function Membership() {
         )}
       </ScrollView>
 
-      {/* Self-Enroll & Payment Confirmation Modal */}
+      {/* New Enrollment Modal */}
       <Modal
         visible={Boolean(selectedPlan)}
         title={selectedPlan ? `Enroll in ${selectedPlan.name}` : 'Confirm Plan'}
@@ -433,8 +501,11 @@ export default function Membership() {
             <View style={styles.summaryBox}>
               <Text style={styles.summaryPlan}>{selectedPlan.name}</Text>
               <Text style={styles.summaryPrice}>
-                ₹{Number(selectedPlan.price || 0).toLocaleString('en-IN')} / {selectedPlan.duration_months}{' '}
-                {selectedPlan.duration_months === 1 ? 'month' : 'months'}
+                ₹{Number(selectedPlan.price || 0).toLocaleString('en-IN')} + 18% GST = ₹
+                {(Number(selectedPlan.price || 0) * 1.18).toFixed(2)}
+              </Text>
+              <Text style={styles.paymentMeta}>
+                Enrollment becomes active once admin verifies payment.
               </Text>
             </View>
           ) : null}
@@ -466,10 +537,80 @@ export default function Membership() {
               Cancel
             </Button>
             <Button onPress={handleConfirmEnroll} loading={submitting} style={{ flex: 1 }}>
-              Confirm & Pay
+              Submit Enrollment
             </Button>
           </View>
         </View>
+      </Modal>
+
+      {/* Pay Remaining Due Modal */}
+      <Modal
+        visible={Boolean(payEnrollment)}
+        title="Submit Payment"
+        eyebrow={payEnrollment?.plan_name || 'Due Payment'}
+        onClose={() => setPayEnrollment(null)}
+      >
+        <View style={styles.modalBody}>
+          {modalError ? <Alert variant="error">{modalError}</Alert> : null}
+          <Field
+            label={`Amount (₹, Due ₹${Number(payEnrollment?.due_amount || 0).toLocaleString('en-IN')})`}
+            value={payAmount}
+            onChangeText={setPayAmount}
+            keyboardType="numeric"
+          />
+          <View style={styles.fieldBlock}>
+            <Text style={styles.fieldLabel}>Payment Method</Text>
+            <View style={styles.methodRow}>
+              {PAYMENT_METHODS.map((m) => (
+                <Pressable
+                  key={m}
+                  onPress={() => setPaymentMethod(m)}
+                  style={[styles.methodChip, paymentMethod === m && styles.methodChipActive]}
+                >
+                  <Text
+                    style={[
+                      styles.methodChipText,
+                      paymentMethod === m && styles.methodChipTextActive,
+                    ]}
+                  >
+                    {m.toUpperCase()}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+          <View style={styles.modalActions}>
+            <Button variant="secondary" onPress={() => setPayEnrollment(null)} style={{ flex: 1 }}>
+              Cancel
+            </Button>
+            <Button onPress={handlePayDue} loading={submitting} style={{ flex: 1 }}>
+              Submit Payment
+            </Button>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Receipt Modal */}
+      <Modal
+        visible={Boolean(receipt)}
+        title={receipt?.receipt_number || 'Payment Receipt'}
+        eyebrow={receipt?.transaction_id || 'Invoice Details'}
+        onClose={() => setReceipt(null)}
+      >
+        {receipt ? (
+          <View style={styles.modalBody}>
+            <View style={styles.billingCard}>
+              <View style={styles.billingRow}><Text style={styles.billingKey}>Plan</Text><Text style={styles.billingVal}>{receipt.plan} ({titleCase(receipt.plan_tier)})</Text></View>
+              <View style={styles.billingRow}><Text style={styles.billingKey}>Subtotal</Text><Text style={styles.billingVal}>₹{Number(receipt.subtotal_amount).toLocaleString('en-IN')}</Text></View>
+              <View style={styles.billingRow}><Text style={styles.billingKey}>Discount</Text><Text style={styles.billingVal}>−₹{Number(receipt.discount_amount).toLocaleString('en-IN')}</Text></View>
+              <View style={styles.billingRow}><Text style={styles.billingKey}>GST ({receipt.gst_rate}%)</Text><Text style={styles.billingVal}>+₹{Number(receipt.gst_amount).toLocaleString('en-IN')}</Text></View>
+              <View style={styles.billingRow}><Text style={styles.billingKey}>Paid</Text><Text style={[styles.billingVal, { color: Colors.primaryDark }]}>₹{Number(receipt.amount_paid).toLocaleString('en-IN')}</Text></View>
+              <View style={styles.billingRow}><Text style={styles.billingKey}>Due Remaining</Text><Text style={[styles.billingVal, { color: Colors.amber }]}>₹{Number(receipt.due_remaining).toLocaleString('en-IN')}</Text></View>
+              <View style={styles.billingRow}><Text style={styles.billingKey}>Status</Text><Text style={styles.billingVal}>{titleCase(receipt.status)}</Text></View>
+            </View>
+            <Button onPress={() => setReceipt(null)}>Close</Button>
+          </View>
+        ) : null}
       </Modal>
     </SafeAreaView>
   );
@@ -525,12 +666,21 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   progressFill: { height: '100%', backgroundColor: Colors.primary, borderRadius: Radius.pill },
-  divider: { height: 1, backgroundColor: Colors.borderLight },
-  planMetaGrid: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
-  metaItem: { gap: 4 },
-  metaLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 1, color: Colors.textFaint },
-  metaValueHighlight: { fontSize: 16, fontWeight: '800', color: Colors.primary },
-  metaValue: { fontSize: 13, fontWeight: '600', color: Colors.textSub },
+  billingCard: {
+    backgroundColor: Colors.surfaceAlt,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+    padding: 12,
+    gap: 6,
+  },
+  billingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  billingKey: { fontSize: 12, color: Colors.textMuted },
+  billingVal: { fontSize: 12, fontWeight: '700', color: Colors.text },
+  billingTotalRow: { borderTopWidth: 1, borderTopColor: Colors.border, paddingTop: 6, marginTop: 2 },
+  billingTotalLabel: { fontSize: 13, fontWeight: '700', color: Colors.text },
+  billingTotalVal: { fontSize: 13, fontWeight: '800', color: Colors.primaryDark },
+  actionRow: { flexDirection: 'row', gap: 10 },
   benefitsBox: {
     backgroundColor: Colors.surfaceAlt,
     borderRadius: Radius.md,
@@ -557,9 +707,7 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 12,
   },
-  tierCardActive: { borderColor: Colors.primary, borderWidth: 1.5 },
   tierCardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 },
-  tierBadges: { flexDirection: 'row', gap: 6 },
   tierCardName: { fontSize: 15, fontWeight: '800', color: Colors.text, marginTop: 6 },
   tierCardPrice: { fontSize: 18, fontWeight: '800', color: Colors.primaryDark },
   tierCardDuration: { fontSize: 11, color: Colors.textMuted },

@@ -24,7 +24,7 @@ import { fetchAll } from '../../services/lists';
 import api from '../../services/api';
 import { errorText, formatDate, titleCase } from '../../utils/response';
 
-const STATUS_OPTIONS = ['active', 'expired', 'cancelled'];
+const STATUS_OPTIONS = ['pending_payment', 'active', 'expired', 'cancelled'];
 
 function tierBadgeVariant(tier) {
   switch ((tier || '').toLowerCase()) {
@@ -66,7 +66,9 @@ export default function EnrollmentsScreen() {
   const [selectedMemberId, setSelectedMemberId] = useState('');
   const [selectedPlanId, setSelectedPlanId] = useState('');
   const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [status, setStatus] = useState('active');
+  const [discountAmount, setDiscountAmount] = useState('0');
+  const [gstRate, setGstRate] = useState('18');
+  const [status, setStatus] = useState('pending_payment');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
 
@@ -126,9 +128,21 @@ export default function EnrollmentsScreen() {
     const activePlans = plans.filter((p) => p.active !== false);
     setSelectedPlanId(activePlans[0] ? String(activePlans[0].id) : plans[0] ? String(plans[0].id) : '');
     setStartDate(new Date().toISOString().slice(0, 10));
-    setStatus('active');
+    setDiscountAmount('0');
+    setGstRate('18');
+    setStatus('pending_payment');
     setModalVisible(true);
   };
+
+  const billingPreview = useMemo(() => {
+    if (!selectedPlan) return null;
+    const subtotal = Number(selectedPlan.price || 0);
+    const discount = Math.max(0, parseFloat(discountAmount) || 0);
+    const taxable = Math.max(0, subtotal - discount);
+    const rate = Math.max(0, parseFloat(gstRate) || 0);
+    const gst = +(taxable * (rate / 100)).toFixed(2);
+    return { subtotal, discount, rate, gst, total: +(taxable + gst).toFixed(2) };
+  }, [selectedPlan, discountAmount, gstRate]);
 
   const handleEnroll = async () => {
     setFormError('');
@@ -153,6 +167,8 @@ export default function EnrollmentsScreen() {
         member: Number(selectedMemberId),
         plan: Number(selectedPlanId),
         start_date: startDate.trim(),
+        discount_amount: (parseFloat(discountAmount) || 0).toFixed(2),
+        gst_rate: (parseFloat(gstRate) || 0).toFixed(2),
         status,
       });
       setData((prev) => [created, ...prev]);
@@ -162,6 +178,18 @@ export default function EnrollmentsScreen() {
       setFormError(errorText(err, 'Could not create enrollment.'));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleRenew = async (item) => {
+    setError('');
+    setMessage('');
+    try {
+      const { data: renewed } = await api.post(`enrollments/${item.id}/renew/`);
+      setData((prev) => [renewed, ...prev]);
+      setMessage(`Renewed ${item.member_name} starting ${formatDate(renewed.start_date)}.`);
+    } catch (err) {
+      setError(errorText(err, 'Could not renew enrollment.'));
     }
   };
 
@@ -219,23 +247,42 @@ export default function EnrollmentsScreen() {
 
       <View style={styles.metaStrip}>
         <View style={styles.metaCell}>
-          <Text style={styles.metaLabel}>Start</Text>
-          <Text style={styles.metaVal}>{formatDate(item.start_date)}</Text>
+          <Text style={styles.metaLabel}>Start → End</Text>
+          <Text style={styles.metaVal}>
+            {formatDate(item.start_date)} – {formatDate(item.end_date)}
+          </Text>
         </View>
         <View style={styles.metaCell}>
-          <Text style={styles.metaLabel}>End</Text>
-          <Text style={styles.metaVal}>{formatDate(item.end_date)}</Text>
-        </View>
-        <View style={styles.metaCell}>
-          <Text style={styles.metaLabel}>Fee</Text>
+          <Text style={styles.metaLabel}>Total (GST)</Text>
           <Text style={styles.metaValPrice}>
-            ₹{Number(item.plan_price || 0).toLocaleString('en-IN')}
+            ₹{Number(item.total_amount ?? item.plan_price ?? 0).toLocaleString('en-IN')}
+          </Text>
+        </View>
+        <View style={styles.metaCell}>
+          <Text style={styles.metaLabel}>Due</Text>
+          <Text
+            style={[
+              styles.metaVal,
+              Number(item.due_amount || 0) > 0 && { color: Colors.amber },
+            ]}
+          >
+            ₹{Number(item.due_amount || 0).toLocaleString('en-IN')}
           </Text>
         </View>
       </View>
 
       <View style={styles.cardFooter}>
         <View style={styles.statusBtnsRow}>
+          <Pressable
+            onPress={() => handleRenew(item)}
+            style={({ pressed }) => [
+              styles.statusChipBtn,
+              { borderColor: Colors.primary, backgroundColor: Colors.primaryLight },
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={[styles.statusChipText, { color: Colors.primaryDark }]}>Renew</Text>
+          </Pressable>
           {STATUS_OPTIONS.filter((s) => s !== item.status).map((s) => (
             <Pressable
               key={s}
@@ -409,6 +456,49 @@ export default function EnrollmentsScreen() {
             onChangeText={setStartDate}
             placeholder="2026-11-25"
           />
+
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Field
+              label="Discount (₹)"
+              value={discountAmount}
+              onChangeText={setDiscountAmount}
+              keyboardType="numeric"
+              style={{ flex: 1 }}
+            />
+            <Field
+              label="GST (%)"
+              value={gstRate}
+              onChangeText={setGstRate}
+              keyboardType="numeric"
+              style={{ flex: 1 }}
+            />
+          </View>
+
+          <View style={styles.fieldBlock}>
+            <Text style={styles.fieldLabel}>Initial Status</Text>
+            <View style={styles.chipRow}>
+              {['pending_payment', 'active'].map((s) => (
+                <Pressable
+                  key={s}
+                  onPress={() => setStatus(s)}
+                  style={[styles.selectChip, status === s && styles.selectChipActive]}
+                >
+                  <Text style={[styles.selectChipText, status === s && styles.selectChipTextActive]}>
+                    {titleCase(s)}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+
+          {billingPreview ? (
+            <View style={styles.endPreview}>
+              <Feather name="file-text" size={14} color={Colors.primaryDark} />
+              <Text style={styles.endPreviewText}>
+                Subtotal ₹{billingPreview.subtotal} − ₹{billingPreview.discount} + GST ({billingPreview.rate}%) = ₹{billingPreview.total}
+              </Text>
+            </View>
+          ) : null}
 
           {estimatedEndDate ? (
             <View style={styles.endPreview}>

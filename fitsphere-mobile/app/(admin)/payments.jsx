@@ -15,6 +15,7 @@ import { Feather } from '@expo/vector-icons';
 import { Colors, Radius, Shadow } from '../../constants/theme';
 import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
+import Field from '../../components/ui/Field';
 import Modal from '../../components/ui/Modal';
 import PageHeader from '../../components/ui/PageHeader';
 import EmptyState from '../../components/ui/EmptyState';
@@ -48,13 +49,18 @@ export default function PaymentsScreen() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
-  // Modal state
+  // Create modal state
   const [modalVisible, setModalVisible] = useState(false);
   const [enrollmentId, setEnrollmentId] = useState('');
+  const [amount, setAmount] = useState('');
   const [method, setMethod] = useState('upi');
   const [status, setStatus] = useState('paid');
+  const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+
+  // Receipt modal
+  const [receipt, setReceipt] = useState(null);
 
   const loadAll = useCallback(async () => {
     try {
@@ -96,12 +102,25 @@ export default function PaymentsScreen() {
     return { paid, pending };
   }, [data]);
 
+  const selectedEnrollment = useMemo(
+    () => enrollments.find((e) => String(e.id) === String(enrollmentId)),
+    [enrollments, enrollmentId]
+  );
+
   const openCreateModal = () => {
     setFormError('');
-    setEnrollmentId(enrollments[0] ? String(enrollments[0].id) : '');
+    const target = enrollments.find((e) => Number(e.due_amount || 0) > 0) || enrollments[0];
+    setEnrollmentId(target ? String(target.id) : '');
+    setAmount(target?.due_amount ? String(target.due_amount) : '');
     setMethod('upi');
     setStatus('paid');
+    setNotes('');
     setModalVisible(true);
+  };
+
+  const handleSelectEnrollment = (enr) => {
+    setEnrollmentId(String(enr.id));
+    setAmount(enr.due_amount ? String(enr.due_amount) : '');
   };
 
   const handleCreate = async () => {
@@ -114,14 +133,19 @@ export default function PaymentsScreen() {
     setError('');
     setMessage('');
     try {
-      const { data: created } = await api.post('payments/', {
+      const payload = {
         enrollment: Number(enrollmentId),
         payment_method: method,
         status,
-      });
-      setData((prev) => [created, ...prev]);
+        notes: notes.trim(),
+      };
+      if (amount.trim() && parseFloat(amount) > 0) {
+        payload.amount = parseFloat(amount).toFixed(2);
+      }
+      const { data: created } = await api.post('payments/', payload);
       setMessage(`Recorded ₹${created.amount} payment for ${created.member_name}.`);
       setModalVisible(false);
+      await loadAll();
     } catch (err) {
       setFormError(errorText(err, 'Could not record payment.'));
     } finally {
@@ -131,11 +155,26 @@ export default function PaymentsScreen() {
 
   const updatePaymentStatus = async (item, nextStatus) => {
     try {
-      const { data: updated } = await api.patch(`payments/${item.id}/`, { status: nextStatus });
-      setData((prev) => prev.map((p) => (p.id === item.id ? updated : p)));
-      setMessage(`Marked ${item.member_name}'s payment as ${titleCase(nextStatus)}.`);
+      if (nextStatus === 'paid') {
+        const { data: approved } = await api.post(`payments/${item.id}/mark-paid/`);
+        setMessage(`Approved ₹${approved.amount} (${approved.receipt_number || 'Paid'}).`);
+      } else {
+        await api.patch(`payments/${item.id}/`, { status: nextStatus });
+        setMessage(`Marked ${item.member_name}'s payment as ${titleCase(nextStatus)}.`);
+      }
+      await loadAll();
     } catch (err) {
       setError(errorText(err, 'Could not update payment status.'));
+    }
+  };
+
+  const openReceipt = async (item) => {
+    setError('');
+    try {
+      const { data: rec } = await api.get(`payments/${item.id}/receipt/`);
+      setReceipt(rec);
+    } catch (err) {
+      setError(errorText(err, 'Could not load receipt.'));
     }
   };
 
@@ -163,7 +202,10 @@ export default function PaymentsScreen() {
       <View style={styles.cardHeader}>
         <View style={{ flex: 1 }}>
           <Text style={styles.memberName}>{item.member_name || `Enrollment #${item.enrollment}`}</Text>
-          <Text style={styles.planName}>{item.plan_name || 'Membership'}</Text>
+          <Text style={styles.planName}>
+            {item.plan_name || 'Membership'}
+            {item.receipt_number ? ` · ${item.receipt_number}` : ''}
+          </Text>
         </View>
         <Badge variant={statusBadgeVariant(item.status)}>
           {titleCase(item.status || 'paid')}
@@ -171,9 +213,16 @@ export default function PaymentsScreen() {
       </View>
 
       <View style={styles.metaRow}>
-        <Text style={styles.amountText}>
-          ₹{Number(item.amount || 0).toLocaleString('en-IN')}
-        </Text>
+        <View>
+          <Text style={styles.amountText}>
+            ₹{Number(item.amount || 0).toLocaleString('en-IN')}
+          </Text>
+          {Number(item.enrollment_due || 0) > 0 ? (
+            <Text style={styles.dueText}>
+              Due: ₹{Number(item.enrollment_due).toLocaleString('en-IN')}
+            </Text>
+          ) : null}
+        </View>
         <View style={styles.methodDateRow}>
           <Badge variant="sky">{(item.payment_method || 'UPI').toUpperCase()}</Badge>
           <Text style={styles.dateText}>{formatDate(item.payment_date || item.created_at)}</Text>
@@ -186,11 +235,23 @@ export default function PaymentsScreen() {
             <Pressable
               key={s}
               onPress={() => updatePaymentStatus(item, s)}
-              style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.smallBtn,
+                s === 'paid' && { borderColor: Colors.primary, backgroundColor: Colors.primaryLight },
+                pressed && styles.pressed,
+              ]}
             >
-              <Text style={styles.smallBtnText}>Mark {titleCase(s)}</Text>
+              <Text style={[styles.smallBtnText, s === 'paid' && { color: Colors.primaryDark }]}>
+                {s === 'paid' ? 'Approve Paid' : `Mark ${titleCase(s)}`}
+              </Text>
             </Pressable>
           ))}
+          <Pressable
+            onPress={() => openReceipt(item)}
+            style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}
+          >
+            <Text style={styles.smallBtnText}>Receipt</Text>
+          </Pressable>
         </View>
         <Pressable
           onPress={() => confirmDelete(item)}
@@ -219,7 +280,7 @@ export default function PaymentsScreen() {
             <PageHeader
               eyebrow="Financials"
               title="Payments"
-              description="Record receipts and track collected membership revenue."
+              description="Approve member payments, record partial dues, and view GST receipts."
             />
           </View>
           <Pressable
@@ -237,7 +298,7 @@ export default function PaymentsScreen() {
             <Text style={styles.summaryPaid}>₹{Math.round(totals.paid).toLocaleString('en-IN')}</Text>
           </View>
           <View style={styles.summaryBox}>
-            <Text style={styles.summaryLabel}>Pending</Text>
+            <Text style={styles.summaryLabel}>Pending Approval</Text>
             <Text style={styles.summaryPending}>₹{Math.round(totals.pending).toLocaleString('en-IN')}</Text>
           </View>
         </View>
@@ -284,6 +345,7 @@ export default function PaymentsScreen() {
         />
       )}
 
+      {/* Record Payment Modal */}
       <Modal
         visible={modalVisible}
         title="Record Payment"
@@ -304,13 +366,13 @@ export default function PaymentsScreen() {
                   return (
                     <Pressable
                       key={enr.id}
-                      onPress={() => setEnrollmentId(String(enr.id))}
+                      onPress={() => handleSelectEnrollment(enr)}
                       style={[styles.enrOption, active && styles.enrOptionActive]}
                     >
                       <View style={{ flex: 1 }}>
                         <Text style={styles.enrTitle}>{enr.member_name}</Text>
                         <Text style={styles.enrSub}>
-                          {enr.plan_name} · ₹{Number(enr.plan_price || 0).toLocaleString('en-IN')}
+                          {enr.plan_name} · Total ₹{Number(enr.total_amount ?? enr.plan_price ?? 0).toLocaleString('en-IN')} · Due ₹{Number(enr.due_amount ?? 0).toLocaleString('en-IN')}
                         </Text>
                       </View>
                       {active ? <Feather name="check-circle" size={18} color={Colors.primary} /> : null}
@@ -320,6 +382,16 @@ export default function PaymentsScreen() {
               </View>
             )}
           </View>
+
+          {selectedEnrollment ? (
+            <Field
+              label={`Amount (₹, Due ₹${Number(selectedEnrollment.due_amount || 0).toLocaleString('en-IN')})`}
+              value={amount}
+              onChangeText={setAmount}
+              keyboardType="numeric"
+              placeholder="Partial or full amount"
+            />
+          ) : null}
 
           <View style={styles.fieldBlock}>
             <Text style={styles.fieldLabel}>Payment Method</Text>
@@ -355,6 +427,13 @@ export default function PaymentsScreen() {
             </View>
           </View>
 
+          <Field
+            label="Notes (optional)"
+            value={notes}
+            onChangeText={setNotes}
+            placeholder="Installment / UPI ref"
+          />
+
           <View style={styles.modalActions}>
             <Button variant="secondary" onPress={() => setModalVisible(false)} style={{ flex: 1 }}>
               Cancel
@@ -364,6 +443,30 @@ export default function PaymentsScreen() {
             </Button>
           </View>
         </View>
+      </Modal>
+
+      {/* Receipt Modal */}
+      <Modal
+        visible={Boolean(receipt)}
+        title={receipt?.receipt_number || 'Payment Receipt'}
+        eyebrow={receipt?.transaction_id || 'Invoice Details'}
+        onClose={() => setReceipt(null)}
+      >
+        {receipt ? (
+          <View style={styles.modalBody}>
+            <View style={styles.receiptBox}>
+              <View style={styles.receiptRow}><Text style={styles.receiptKey}>Member</Text><Text style={styles.receiptVal}>{receipt.member}</Text></View>
+              <View style={styles.receiptRow}><Text style={styles.receiptKey}>Plan</Text><Text style={styles.receiptVal}>{receipt.plan} ({titleCase(receipt.plan_tier)})</Text></View>
+              <View style={styles.receiptRow}><Text style={styles.receiptKey}>Subtotal</Text><Text style={styles.receiptVal}>₹{Number(receipt.subtotal_amount).toLocaleString('en-IN')}</Text></View>
+              <View style={styles.receiptRow}><Text style={styles.receiptKey}>Discount</Text><Text style={styles.receiptVal}>−₹{Number(receipt.discount_amount).toLocaleString('en-IN')}</Text></View>
+              <View style={styles.receiptRow}><Text style={styles.receiptKey}>GST ({receipt.gst_rate}%)</Text><Text style={styles.receiptVal}>+₹{Number(receipt.gst_amount).toLocaleString('en-IN')}</Text></View>
+              <View style={styles.receiptRow}><Text style={styles.receiptKey}>Invoice Total</Text><Text style={styles.receiptVal}>₹{Number(receipt.total_amount).toLocaleString('en-IN')}</Text></View>
+              <View style={styles.receiptRow}><Text style={styles.receiptKey}>Amount Paid</Text><Text style={[styles.receiptVal, { color: Colors.primaryDark }]}>₹{Number(receipt.amount_paid).toLocaleString('en-IN')}</Text></View>
+              <View style={styles.receiptRow}><Text style={styles.receiptKey}>Due Remaining</Text><Text style={[styles.receiptVal, { color: Colors.amber }]}>₹{Number(receipt.due_remaining).toLocaleString('en-IN')}</Text></View>
+            </View>
+            <Button onPress={() => setReceipt(null)}>Close</Button>
+          </View>
+        ) : null}
       </Modal>
     </SafeAreaView>
   );
@@ -420,6 +523,7 @@ const styles = StyleSheet.create({
   planName: { fontSize: 12, color: Colors.textMuted, marginTop: 2 },
   metaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   amountText: { fontSize: 18, fontWeight: '800', color: Colors.primaryDark },
+  dueText: { fontSize: 11, fontWeight: '700', color: Colors.amber, marginTop: 2 },
   methodDateRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   dateText: { fontSize: 12, color: Colors.textMuted },
   cardFooter: {
@@ -430,7 +534,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: Colors.borderLight,
   },
-  statusActions: { flexDirection: 'row', gap: 6, flex: 1 },
+  statusActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, flex: 1 },
   smallBtn: {
     backgroundColor: Colors.surfaceAlt,
     borderWidth: 1,
@@ -474,5 +578,16 @@ const styles = StyleSheet.create({
   chipText: { fontSize: 12, fontWeight: '700', color: Colors.textSub },
   chipTextActive: { color: '#fff' },
   modalActions: { flexDirection: 'row', gap: 10 },
+  receiptBox: {
+    backgroundColor: Colors.surfaceAlt,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+    padding: 14,
+    gap: 8,
+  },
+  receiptRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  receiptKey: { fontSize: 12, color: Colors.textMuted },
+  receiptVal: { fontSize: 13, fontWeight: '700', color: Colors.text },
   pressed: { opacity: 0.75 },
 });

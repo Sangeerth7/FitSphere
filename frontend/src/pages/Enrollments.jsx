@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FiEdit2, FiHeart, FiPlus, FiRefreshCw, FiSave, FiTrash2 } from "react-icons/fi";
+import { FiEdit2, FiHeart, FiPlus, FiRefreshCw, FiRotateCw, FiSave, FiTrash2 } from "react-icons/fi";
 import api from "../services/api";
+import { fetchAll } from "../services/lists";
 import Loading from "../components/Loading";
 import Table from "../components/Table";
 import Badge from "../components/ui/Badge";
@@ -9,9 +10,17 @@ import PageHeader from "../components/ui/PageHeader";
 import Alert from "../components/ui/Alert";
 import Modal from "../components/ui/Modal";
 import { SelectField, Field } from "../components/ui/Field";
-import { getRows } from "../utils/response";
+import { titleCase } from "../utils/response";
 
-const blankEnrollment = { member: "", plan: "", start_date: "", status: "active" };
+const blankEnrollment = {
+  member: "",
+  plan: "",
+  start_date: "",
+  discount_amount: "0",
+  gst_rate: "18",
+  status: "pending_payment",
+};
+
 const messageFrom = (err, fallback) =>
   err.response?.data?.detail ||
   Object.values(err.response?.data || {}).flat().join(" ") ||
@@ -19,10 +28,11 @@ const messageFrom = (err, fallback) =>
 
 function statusVariant(status) {
   switch (status?.toLowerCase()) {
-    case "active":    return "teal";
-    case "expired":   return "slate";
-    case "cancelled": return "red";
-    default:          return "default";
+    case "active":          return "teal";
+    case "pending_payment": return "amber";
+    case "expired":         return "slate";
+    case "cancelled":       return "red";
+    default:                return "default";
   }
 }
 
@@ -43,13 +53,13 @@ export default function Enrollments() {
     setError("");
     try {
       const [er, mr, pr] = await Promise.all([
-        api.get("enrollments/"),
-        api.get("members/"),
-        api.get("plans/"),
+        fetchAll("enrollments/"),
+        fetchAll("members/"),
+        fetchAll("plans/"),
       ]);
-      setEnrollments(getRows(er.data));
-      setMembers(getRows(mr.data));
-      setPlans(getRows(pr.data));
+      setEnrollments(er);
+      setMembers(mr);
+      setPlans(pr);
     } catch (err) {
       setError(messageFrom(err, "Unable to load enrollment data."));
     } finally {
@@ -72,20 +82,38 @@ export default function Enrollments() {
     return d.toISOString().slice(0, 10);
   }, [form.start_date, selectedPlan]);
 
+  const billingPreview = useMemo(() => {
+    if (!selectedPlan) return null;
+    const subtotal = Number(selectedPlan.price || 0);
+    const discount = Math.max(0, Number(form.discount_amount || 0));
+    const taxable = Math.max(0, subtotal - discount);
+    const gstRate = Math.max(0, Number(form.gst_rate ?? 18));
+    const gst = +(taxable * (gstRate / 100)).toFixed(2);
+    const total = +(taxable + gst).toFixed(2);
+    return { subtotal, discount, gstRate, gst, total };
+  }, [selectedPlan, form.discount_amount, form.gst_rate]);
+
   const change = (e) => {
     const { name, value } = e.target;
     setForm((prev) => ({ ...prev, [name]: value }));
   };
 
-  const memberName = (id) =>
-    members.find((m) => m.id === id)?.user || `Member #${id}`;
+  const memberName = (row) =>
+    row.member_name ||
+    members.find((m) => m.id === row.member)?.username ||
+    `Member #${row.member}`;
 
-  const planName = (id) =>
-    plans.find((p) => p.id === id)?.name || `Plan #${id}`;
+  const planName = (row) =>
+    row.plan_name ||
+    plans.find((p) => p.id === row.plan)?.name ||
+    `Plan #${row.plan}`;
 
   const openCreate = () => {
     setEditingId(null);
-    setForm(blankEnrollment);
+    setForm({
+      ...blankEnrollment,
+      start_date: new Date().toISOString().slice(0, 10),
+    });
     setError("");
     setSuccess("");
     setFormOpen(true);
@@ -94,10 +122,12 @@ export default function Enrollments() {
   const openEdit = (enrollment) => {
     setEditingId(enrollment.id);
     setForm({
-      member:     enrollment.member,
-      plan:       enrollment.plan,
-      start_date: enrollment.start_date,
-      status:     enrollment.status,
+      member:          enrollment.member,
+      plan:            enrollment.plan,
+      start_date:      enrollment.start_date,
+      discount_amount: String(enrollment.discount_amount ?? "0"),
+      gst_rate:        String(enrollment.gst_rate ?? "18"),
+      status:          enrollment.status,
     });
     setError("");
     setSuccess("");
@@ -111,10 +141,12 @@ export default function Enrollments() {
     setSuccess("");
     try {
       const payload = {
-        member:     Number(form.member),
-        plan:       Number(form.plan),
-        start_date: form.start_date,
-        status:     form.status,
+        member:          Number(form.member),
+        plan:            Number(form.plan),
+        start_date:      form.start_date,
+        discount_amount: Number(form.discount_amount || 0).toFixed(2),
+        gst_rate:        Number(form.gst_rate ?? 18).toFixed(2),
+        status:          form.status,
       };
       if (editingId) {
         await api.patch(`enrollments/${editingId}/`, payload);
@@ -129,6 +161,20 @@ export default function Enrollments() {
       setError(messageFrom(err, "Unable to save enrollment."));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const renew = async (enrollment) => {
+    setError("");
+    setSuccess("");
+    try {
+      const { data: renewed } = await api.post(`enrollments/${enrollment.id}/renew/`);
+      setSuccess(
+        `Renewed ${memberName(enrollment)} (${renewed.plan_name}) starting ${renewed.start_date}.`
+      );
+      await load();
+    } catch (err) {
+      setError(messageFrom(err, "Unable to renew enrollment."));
     }
   };
 
@@ -147,16 +193,36 @@ export default function Enrollments() {
 
   const columns = [
     { key: "id",     label: "#",      render: (row) => <span className="text-[#4d6075] text-xs">#{row.id}</span> },
-    { key: "member", label: "Member", render: (row) => <span className="font-medium text-[#c8d6e5]">{memberName(row.member)}</span> },
-    { key: "plan",   label: "Plan",   render: (row) => planName(row.plan) },
-    { key: "start_date", label: "Starts" },
-    { key: "end_date",   label: "Ends",   render: (row) => row.end_date || "—" },
-    { key: "status", label: "Status", render: (row) => <Badge variant={statusVariant(row.status)}>{row.status}</Badge> },
+    { key: "member", label: "Member", render: (row) => <span className="font-medium text-[#c8d6e5]">{memberName(row)}</span> },
+    { key: "plan",   label: "Plan",   render: (row) => planName(row) },
+    { key: "start_date", label: "Dates", render: (row) => `${row.start_date} → ${row.end_date || "—"}` },
+    {
+      key: "total_amount",
+      label: "Billing",
+      render: (row) => (
+        <div className="text-xs leading-tight">
+          <div className="font-bold text-[#1a2e1f]">
+            ₹{Number(row.total_amount ?? row.plan_price ?? 0).toLocaleString()}
+          </div>
+          {Number(row.due_amount || 0) > 0 ? (
+            <span className="font-semibold text-amber-600">
+              Due ₹{Number(row.due_amount).toLocaleString()}
+            </span>
+          ) : (
+            <span className="text-[#3a7c59]">Settled</span>
+          )}
+        </div>
+      ),
+    },
+    { key: "status", label: "Status", render: (row) => <Badge variant={statusVariant(row.status)}>{titleCase(row.status)}</Badge> },
     {
       key: "actions",
       label: "Actions",
       render: (row) => (
         <div className="flex gap-1">
+          <button onClick={() => renew(row)} title="Renew enrollment" className="rounded-lg p-2 text-[#4d6075] hover:bg-[#e8f5ee] hover:text-[#2d6347] transition">
+            <FiRotateCw size={14} />
+          </button>
           <button onClick={() => openEdit(row)} title="Edit enrollment" className="rounded-lg p-2 text-[#4d6075] hover:bg-[#0f3a37] hover:text-[#14b8a6] transition">
             <FiEdit2 size={14} />
           </button>
@@ -173,7 +239,7 @@ export default function Enrollments() {
       <PageHeader
         eyebrow="Membership"
         title="Enrollments"
-        description="Assign members to plans and track their calculated expiry dates."
+        description="Assign plans with GST/discount billing, approve renewals, and track due balances."
         actions={
           <>
             <Button onClick={openCreate}>
@@ -209,7 +275,7 @@ export default function Enrollments() {
                 <option value="">Select member</option>
                 {members.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.user || `Member #${m.id}`}
+                    {m.username || `Member #${m.id}`}
                   </option>
                 ))}
               </SelectField>
@@ -218,7 +284,7 @@ export default function Enrollments() {
                 <option value="">Select plan</option>
                 {plans.filter((p) => p.active).map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name} · {p.duration_months} months
+                    {p.name} · ₹{p.price} · {p.duration_months} mo
                   </option>
                 ))}
               </SelectField>
@@ -226,11 +292,53 @@ export default function Enrollments() {
               <Field label="Start date" name="start_date" type="date" value={form.start_date} onChange={change} required />
 
               <SelectField label="Status" name="status" value={form.status} onChange={change}>
+                <option value="pending_payment">Pending Payment</option>
                 <option value="active">Active</option>
                 <option value="expired">Expired</option>
                 <option value="cancelled">Cancelled</option>
               </SelectField>
+
+              <Field
+                label="Discount (₹)"
+                name="discount_amount"
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.discount_amount}
+                onChange={change}
+              />
+
+              <Field
+                label="GST (%)"
+                name="gst_rate"
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.gst_rate}
+                onChange={change}
+              />
             </div>
+
+            {billingPreview && (
+              <div className="rounded-xl border border-[#d1ddd3] bg-[#f5f7f5] p-3 text-xs text-[#4a5c4f] space-y-1">
+                <div className="flex justify-between">
+                  <span>Plan subtotal</span>
+                  <span>₹{billingPreview.subtotal.toLocaleString()}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Discount</span>
+                  <span>−₹{billingPreview.discount.toLocaleString()}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>GST ({billingPreview.gstRate}%)</span>
+                  <span>+₹{billingPreview.gst.toLocaleString()}</span>
+                </div>
+                <div className="flex justify-between border-t border-[#d1ddd3] pt-1 text-sm font-bold text-[#1a2e1f]">
+                  <span>Total payable</span>
+                  <span>₹{billingPreview.total.toLocaleString()}</span>
+                </div>
+              </div>
+            )}
 
             {estimatedEndDate && (
               <div className="flex items-start gap-2.5 rounded-xl border border-[#0f3a37] bg-[#0a2e2c] px-4 py-3 text-sm text-[#14b8a6]">
@@ -238,9 +346,6 @@ export default function Enrollments() {
                 <div>
                   <span className="font-semibold">Estimated end date: </span>
                   <span>{estimatedEndDate}</span>
-                  <span className="ml-1 text-xs text-[#0d9488]">
-                    (API calculates the authoritative date)
-                  </span>
                 </div>
               </div>
             )}
