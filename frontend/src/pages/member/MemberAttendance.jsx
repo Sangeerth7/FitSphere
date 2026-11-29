@@ -1,27 +1,50 @@
 import { useEffect, useMemo, useState } from "react";
-import { FiCalendar } from "react-icons/fi";
+import { FiCalendar, FiRefreshCw } from "react-icons/fi";
+import { QRCodeSVG } from "qrcode.react";
 import PageHeader from "../../components/ui/PageHeader";
 import Alert from "../../components/ui/Alert";
 import Badge from "../../components/ui/Badge";
+import Button from "../../components/ui/Button";
 import StatCard from "../../components/ui/StatCard";
 import Table from "../../components/Table";
 import EmptyState from "../../components/ui/EmptyState";
+import api from "../../services/api";
 import { fetchAll } from "../../services/lists";
 import { errorText, formatDate, titleCase } from "../../utils/response";
 
 export default function MemberAttendance() {
   const [records, setRecords] = useState([]);
+  const [member, setMember] = useState(null);
+  const [regenerating, setRegenerating] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
-    fetchAll("attendance/")
-      .then((rows) => { if (active) setRecords(rows); })
+    Promise.all([fetchAll("attendance/"), api.get("me/")])
+      .then(([rows, meRes]) => {
+        if (!active) return;
+        setRecords(rows);
+        setMember(meRes.data?.member || null);
+      })
       .catch((err) => active && setError(errorText(err, "Attendance could not be loaded.")))
       .finally(() => active && setLoading(false));
     return () => { active = false; };
   }, []);
+
+  const regenerateQr = async () => {
+    if (!member?.id) return;
+    setRegenerating(true);
+    setError("");
+    try {
+      const { data } = await api.post(`members/${member.id}/regenerate-qr/`);
+      setMember(data);
+    } catch (err) {
+      setError(errorText(err, "Could not rotate QR pass."));
+    } finally {
+      setRegenerating(false);
+    }
+  };
 
   const stats = useMemo(() => {
     const total = records.length;
@@ -62,6 +85,33 @@ export default function MemberAttendance() {
         description="Your gym check-in log. Contact the front desk for any corrections."
       />
       <Alert>{error}</Alert>
+
+      {member?.qr_payload && (
+        <div className="flex flex-col sm:flex-row items-center gap-6 rounded-2xl border border-[#e8ede9] bg-white p-6 shadow-sm">
+          <div className="rounded-2xl border border-[#e2e8f0] bg-white p-3">
+            <QRCodeSVG value={member.qr_payload} size={160} />
+          </div>
+          <div className="flex-1 space-y-2 text-center sm:text-left">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#3a7c59]">
+              My Unique Gym Pass
+            </p>
+            <h3 className="text-lg font-extrabold text-[#1a251e]">
+              {member.username || "Member"} QR Check-In & Check-Out
+            </h3>
+            <p className="text-sm text-[#64748b]">
+              Show this QR code at the gym entrance scanner when arriving and again when leaving.
+            </p>
+            <div className="pt-1 flex flex-wrap justify-center sm:justify-start items-center gap-3">
+              <code className="rounded-lg bg-[#f1f5f9] px-2.5 py-1 text-xs text-[#334155]">
+                {member.qr_payload}
+              </code>
+              <Button variant="secondary" onClick={regenerateQr} disabled={regenerating}>
+                <FiRefreshCw size={14} className={regenerating ? "animate-spin" : ""} /> Rotate QR
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Stats row */}
       {!loading && records.length > 0 && (

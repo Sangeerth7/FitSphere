@@ -6,6 +6,7 @@ import Badge from "../../components/ui/Badge";
 import Modal from "../../components/ui/Modal";
 import { SelectField, Field } from "../../components/ui/Field";
 import Table from "../../components/Table";
+import QrScannerPanel from "../../components/QrScannerPanel";
 import api from "../../services/api";
 import { fetchAll } from "../../services/lists";
 import { errorText, formatDate, titleCase } from "../../utils/response";
@@ -86,6 +87,7 @@ export default function TrainerAttendance() {
       />
       <Alert variant="success">{message}</Alert>
       <Alert>{error}</Alert>
+      <QrScannerPanel onScanned={() => load()} />
       <div className="overflow-hidden rounded-2xl border border-[#e8ede9] bg-white shadow-sm">
         <Table
           loading={loading}

@@ -9,6 +9,7 @@ import PageHeader from "../components/ui/PageHeader";
 import Alert from "../components/ui/Alert";
 import Modal from "../components/ui/Modal";
 import { Field, SelectField } from "../components/ui/Field";
+import QrScannerPanel from "../components/QrScannerPanel";
 import { getRows } from "../utils/response";
 
 const blankRecord = { member: "", check_in: "", check_out: "", status: "present" };
@@ -189,6 +190,8 @@ export default function Attendance() {
 
       <Alert variant="error">{error}</Alert>
       <Alert variant="success">{success}</Alert>
+
+      <QrScannerPanel onScanned={() => load()} />
 
       <div className="overflow-hidden rounded-2xl border border-[#1e2a3a] bg-[#141c26]">
         {loading ? <div className="px-5"><Loading label="Loading attendance…" /></div> : (
