@@ -1,11 +1,63 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Space+Grotesk:wght@500;600;700&display=swap');
 @import "tailwindcss";
 
+/* ── Design Tokens ─────────────────────────────────── */
 @theme {
-	--font-sans: "DM Sans", sans-serif;
-	--font-display: "Space Grotesk", sans-serif;
+  --font-sans: "DM Sans", sans-serif;
+  --font-display: "Space Grotesk", sans-serif;
 }
 
-* { box-sizing: border-box; }
-body { margin: 0; min-width: 320px; background: #f6f8f7; color: #0f172a; font-family: "DM Sans", sans-serif; }
-button, input, select { font: inherit; }
+/* ── Base Reset ────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; }
+html { height: 100%; }
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100%;
+  background-color: #f5f7f5;
+  color: #1a2e1f;
+  font-family: "DM Sans", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button, input, select, textarea { font: inherit; }
+
+/* ── Scrollbar ─────────────────────────────────────── */
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: #f5f7f5; }
+::-webkit-scrollbar-thumb { background: #d1ddd3; border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: #b8c9bb; }
+
+/* ── Selection ─────────────────────────────────────── */
+::selection { background: #3a7c5920; color: #3a7c59; }
+
+/* ── Focus ─────────────────────────────────────────── */
+:focus-visible { outline: 2px solid #3a7c59; outline-offset: 2px; }
+
+/* ── Animations ────────────────────────────────────── */
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(5px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes slideInLeft {
+  from { opacity: 0; transform: translateX(-12px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+@keyframes scaleIn {
+  from { opacity: 0; transform: scale(0.97); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+.animate-fade-in  { animation: fadeIn 0.22s ease both; }
+.animate-slide-in { animation: slideInLeft 0.22s ease both; }
+.animate-scale-in { animation: scaleIn 0.18s ease both; }
+
+/* ── Reduced motion ─────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

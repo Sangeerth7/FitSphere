@@ -1,12 +1,173 @@
 import { useEffect, useState } from "react";
-import { FiActivity, FiArrowUpRight, FiCalendar, FiCreditCard, FiUsers } from "react-icons/fi";
+import {
+  FiActivity,
+  FiCalendar,
+  FiCreditCard,
+  FiUsers,
+  FiUserCheck,
+  FiZap,
+  FiArrowRight,
+} from "react-icons/fi";
+import { Link } from "react-router-dom";
 import api from "../services/api";
-import Loading from "../components/Loading";
+import StatCard from "../components/ui/StatCard";
+import { getUsername, getRole } from "../utils/auth";
 import { getRows } from "../utils/response";
 
-const cards = [["Members", "members", FiUsers, "bg-teal-50 text-teal-700"], ["Trainers", "trainers", FiActivity, "bg-amber-50 text-amber-700"], ["Active plans", "plans", FiArrowUpRight, "bg-sky-50 text-sky-700"], ["Attendance records", "attendance", FiCalendar, "bg-rose-50 text-rose-700"]];
+const statConfig = [
+  { key: "members",    label: "Total Members",      icon: FiUsers,     iconColor: "bg-[#0f3a37] text-[#14b8a6]" },
+  { key: "trainers",   label: "Trainers",            icon: FiUserCheck, iconColor: "bg-[#1a2800] text-amber-400" },
+  { key: "plans",      label: "Active Plans",        icon: FiActivity,  iconColor: "bg-[#0a1a2e] text-sky-400" },
+  { key: "attendance", label: "Attendance Records",  icon: FiCalendar,  iconColor: "bg-[#2d0a2e] text-rose-400" },
+];
+
+const quickLinks = [
+  { label: "Review member profiles",   path: "/members",     icon: FiUsers },
+  { label: "Check today's attendance", path: "/attendance",  icon: FiCalendar },
+  { label: "View enrollments",         path: "/enrollments", icon: FiCreditCard },
+  { label: "Manage workout plans",     path: "/workouts",    icon: FiActivity },
+];
+
+function getGreeting() {
+  const h = new Date().getHours();
+  if (h < 12) return "Good morning";
+  if (h < 17) return "Good afternoon";
+  return "Good evening";
+}
+
 export default function Dashboard() {
-  const [counts, setCounts] = useState({}); const [loading, setLoading] = useState(true); const [error, setError] = useState("");
-  useEffect(() => { Promise.all(cards.map(([, endpoint]) => api.get(`${endpoint}/`))).then((responses) => setCounts(Object.fromEntries(responses.map((response, index) => [cards[index][1], getRows(response.data).length])))).catch(() => setError("Some dashboard metrics could not be loaded from the API.")).finally(() => setLoading(false)); }, []);
-  return <section className="space-y-8"><div><p className="text-xs font-bold uppercase tracking-[0.2em] text-teal-600">Overview</p><h1 className="mt-2 font-display text-3xl font-bold tracking-tight text-slate-900">Good morning, {localStorage.getItem("username") || "there"}.</h1><p className="mt-2 text-sm text-slate-500">Here is the current pulse of your gym operations.</p></div>{error && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">{error}</div>}{loading ? <Loading /> : <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{cards.map(([label, endpoint, Icon, color]) => <div key={endpoint} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex items-start justify-between"><div className={`grid h-11 w-11 place-items-center rounded-xl ${color}`}><Icon size={20} /></div><span className="text-xs font-bold uppercase tracking-wider text-slate-300">Live</span></div><p className="mt-6 text-sm text-slate-500">{label}</p><p className="mt-1 font-display text-3xl font-bold text-slate-900">{counts[endpoint] ?? 0}</p></div>)}</div>}<div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]"><div className="rounded-2xl bg-slate-900 p-7 text-white"><p className="text-xs font-bold uppercase tracking-[0.2em] text-teal-300">FitSphere intelligence</p><h2 className="mt-3 max-w-lg font-display text-3xl font-bold">Plans that keep members moving.</h2><p className="mt-3 max-w-xl text-sm leading-6 text-slate-400">Use the Workout Plans and Diet Plans modules to generate personalized recommendations from live member profiles.</p></div><div className="rounded-2xl border border-slate-200 bg-white p-7"><div className="flex items-center gap-3"><FiCreditCard className="text-teal-600" /><h2 className="font-bold text-slate-900">Quick links</h2></div><div className="mt-5 grid gap-2 text-sm font-semibold text-slate-600"><a href="/members" className="rounded-lg bg-slate-50 px-3 py-2 hover:text-teal-700">Review member profiles</a><a href="/attendance" className="rounded-lg bg-slate-50 px-3 py-2 hover:text-teal-700">Check attendance</a></div></div></div></section>;
+  const [counts, setCounts] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const username = getUsername();
+  const role = getRole();
+
+  useEffect(() => {
+    const endpoints = statConfig.map((s) => s.key);
+    Promise.all(endpoints.map((ep) => api.get(`${ep}/`)))
+      .then((responses) => {
+        setCounts(
+          Object.fromEntries(
+            responses.map((res, i) => [endpoints[i], getRows(res.data).length])
+          )
+        );
+      })
+      .catch(() => setError("Some dashboard metrics could not be loaded."))
+      .finally(() => setLoading(false));
+  }, []);
+
+  return (
+    <div className="space-y-7">
+      {/* Page header */}
+      <div>
+        <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#14b8a6]">
+          Overview
+        </p>
+        <h1 className="mt-1.5 font-display text-2xl font-bold text-[#f0f4f8] sm:text-3xl">
+          {getGreeting()}, {username}.
+        </h1>
+        <p className="mt-1 text-sm text-[#4d6075]">
+          Here is the current pulse of your gym operations.
+        </p>
+      </div>
+
+      {/* Error */}
+      {error && (
+        <div className="flex items-start gap-3 rounded-xl border border-amber-900/50 bg-amber-950/30 px-4 py-3 text-sm text-amber-300">
+          <span className="mt-0.5 h-2 w-2 shrink-0 rounded-full bg-amber-500" />
+          {error}
+        </div>
+      )}
+
+      {/* Stat cards */}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {statConfig.map(({ key, label, icon, iconColor }) => (
+          <StatCard
+            key={key}
+            icon={icon}
+            label={label}
+            value={loading ? undefined : counts[key] ?? 0}
+            iconColor={iconColor}
+          />
+        ))}
+      </div>
+
+      {/* Lower grid */}
+      <div className="grid gap-5 lg:grid-cols-[1.5fr_1fr]">
+        {/* FitSphere Intelligence panel */}
+        <div className="relative overflow-hidden rounded-2xl border border-[#1e2a3a] bg-[#0d1520] p-7">
+          {/* Background accent */}
+          <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-[#14b8a6]/5 blur-3xl" />
+          <div
+            className="pointer-events-none absolute inset-0 opacity-[0.025]"
+            style={{
+              backgroundImage: "radial-gradient(circle, #14b8a6 1px, transparent 1px)",
+              backgroundSize: "24px 24px",
+            }}
+          />
+
+          <div className="relative">
+            <div className="flex items-center gap-2.5">
+              <div className="grid h-8 w-8 place-items-center rounded-lg bg-[#14b8a6]/15 text-[#14b8a6]">
+                <FiZap size={16} />
+              </div>
+              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#14b8a6]">
+                FitSphere Intelligence
+              </p>
+            </div>
+
+            <h2 className="mt-4 font-display text-2xl font-bold leading-snug text-[#f0f4f8]">
+              Plans that keep members moving.
+            </h2>
+            <p className="mt-3 max-w-lg text-sm leading-6 text-[#4d6075]">
+              Use the Workout Plans and Diet Plans modules to generate personalized
+              AI-powered recommendations from live member profiles — factoring in
+              goals, body metrics, and fitness level.
+            </p>
+
+            <div className="mt-6 flex flex-wrap gap-3">
+              <Link
+                to="/workouts"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#14b8a6] px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-teal-900/30 transition hover:bg-[#0d9488]"
+              >
+                <FiActivity size={15} /> Workout Plans
+              </Link>
+              <Link
+                to="/diets"
+                className="inline-flex items-center gap-2 rounded-xl border border-[#1e2a3a] bg-[#141c26] px-4 py-2.5 text-sm font-semibold text-[#8fa3b8] transition hover:border-[#253347] hover:text-[#f0f4f8]"
+              >
+                <FiZap size={15} /> Diet Plans
+              </Link>
+            </div>
+          </div>
+        </div>
+
+        {/* Quick links */}
+        <div className="rounded-2xl border border-[#1e2a3a] bg-[#141c26] p-6">
+          <div className="flex items-center gap-2.5 border-b border-[#1e2a3a] pb-4">
+            <FiCreditCard size={15} className="text-[#14b8a6]" />
+            <h2 className="font-display text-base font-bold text-[#f0f4f8]">Quick access</h2>
+          </div>
+
+          <nav className="mt-4 space-y-1">
+            {quickLinks
+              .filter(({ path }) => path !== "/plans" || role === "admin")
+              .map(({ label, path, icon: Icon }) => (
+                <Link
+                  key={path}
+                  to={path}
+                  className="flex items-center justify-between rounded-xl px-3 py-2.5 text-sm text-[#4d6075] transition hover:bg-[#1a2233] hover:text-[#8fa3b8] group"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Icon size={14} className="text-[#2d4057] group-hover:text-[#14b8a6]" />
+                    {label}
+                  </div>
+                  <FiArrowRight size={13} className="opacity-0 group-hover:opacity-100 transition text-[#14b8a6]" />
+                </Link>
+              ))}
+          </nav>
+        </div>
+      </div>
+    </div>
+  );
 }

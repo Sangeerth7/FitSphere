@@ -1,3 +1,8 @@
-export default function Loading({ label = "Loading FitSphere data" }) {
-  return <div className="flex items-center gap-3 py-12 text-sm text-slate-500"><span className="h-5 w-5 animate-spin rounded-full border-2 border-slate-200 border-t-teal-600" />{label}</div>;
+export default function Loading({ label = "Loading data…" }) {
+  return (
+    <div className="flex items-center justify-center gap-3 py-14 text-sm text-[#8fa898]">
+      <span className="h-5 w-5 animate-spin rounded-full border-2 border-[#e8ede9] border-t-[#3a7c59]" />
+      <span>{label}</span>
+    </div>
+  );
 }

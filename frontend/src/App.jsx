@@ -1,6 +1,6 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Route, Routes } from "react-router-dom";
 import DashboardLayout from "./layout/DashboardLayout";
-import { AdminRoute, ProtectedRoute } from "./routes/routeGuards";
+import { AdminRoute, FallbackRedirect, MemberRoute, ProtectedRoute, TrainerRoute } from "./routes/routeGuards";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import Members from "./pages/Members";
@@ -11,7 +11,59 @@ import Payments from "./pages/Payments";
 import Attendance from "./pages/Attendance";
 import Workouts from "./pages/Workouts";
 import DietPlans from "./pages/DietPlans";
+import TrainerDashboard from "./pages/trainer/TrainerDashboard";
+import TrainerMembers from "./pages/trainer/TrainerMembers";
+import TrainerWorkouts from "./pages/trainer/TrainerWorkouts";
+import TrainerDiets from "./pages/trainer/TrainerDiets";
+import TrainerAttendance from "./pages/trainer/TrainerAttendance";
+import TrainerProfile from "./pages/trainer/TrainerProfile";
+import MemberDashboard from "./pages/member/MemberDashboard";
+import MemberMembership from "./pages/member/MemberMembership";
+import MemberWorkout from "./pages/member/MemberWorkout";
+import MemberDiet from "./pages/member/MemberDiet";
+import MemberAttendance from "./pages/member/MemberAttendance";
+import MemberProgress from "./pages/member/MemberProgress";
+import MemberProfile from "./pages/member/MemberProfile";
 
 export default function App() {
-  return <BrowserRouter><Routes><Route path="/login" element={<Login />} /><Route element={<ProtectedRoute />}><Route element={<DashboardLayout />}><Route index element={<Dashboard />} /><Route path="members" element={<Members />} /><Route path="trainers" element={<Trainers />} /><Route path="plans" element={<AdminRoute />}><Route index element={<Plans />} /></Route><Route path="enrollments" element={<Enrollments />} /><Route path="payments" element={<Payments />} /><Route path="attendance" element={<Attendance />} /><Route path="workouts" element={<Workouts />} /><Route path="diets" element={<DietPlans />} /></Route></Route><Route path="*" element={<Navigate to="/" replace />} /></Routes></BrowserRouter>;
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route element={<ProtectedRoute />}>
+          <Route element={<DashboardLayout />}>
+            <Route element={<AdminRoute />}>
+              <Route index element={<Dashboard />} />
+              <Route path="members" element={<Members />} />
+              <Route path="trainers" element={<Trainers />} />
+              <Route path="plans" element={<Plans />} />
+              <Route path="enrollments" element={<Enrollments />} />
+              <Route path="payments" element={<Payments />} />
+              <Route path="attendance" element={<Attendance />} />
+              <Route path="workouts" element={<Workouts />} />
+              <Route path="diets" element={<DietPlans />} />
+            </Route>
+            <Route path="trainer" element={<TrainerRoute />}>
+              <Route index element={<TrainerDashboard />} />
+              <Route path="members" element={<TrainerMembers />} />
+              <Route path="workouts" element={<TrainerWorkouts />} />
+              <Route path="diets" element={<TrainerDiets />} />
+              <Route path="attendance" element={<TrainerAttendance />} />
+              <Route path="profile" element={<TrainerProfile />} />
+            </Route>
+            <Route path="member" element={<MemberRoute />}>
+              <Route index element={<MemberDashboard />} />
+              <Route path="membership" element={<MemberMembership />} />
+              <Route path="workout" element={<MemberWorkout />} />
+              <Route path="diet" element={<MemberDiet />} />
+              <Route path="attendance" element={<MemberAttendance />} />
+              <Route path="progress" element={<MemberProgress />} />
+              <Route path="profile" element={<MemberProfile />} />
+            </Route>
+          </Route>
+        </Route>
+        <Route path="*" element={<FallbackRedirect />} />
+      </Routes>
+    </BrowserRouter>
+  );
 }
