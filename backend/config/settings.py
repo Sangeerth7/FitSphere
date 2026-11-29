@@ -32,7 +32,9 @@ OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2")
 OLLAMA_TIMEOUT_SECONDS = float(os.getenv("OLLAMA_TIMEOUT_SECONDS", "30"))
 AI_RECOMMENDATIONS_ENABLED = os.getenv("AI_RECOMMENDATIONS_ENABLED", "False").lower() == "true"
 
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "10.0.2.2", "192.168.1.6"]
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", "10.0.2.2", "192.168.1.5", "192.168.1.6"] + (
+    ["*"] if DEBUG else []
+)
 
 
 # Application definition
