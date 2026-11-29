@@ -3,15 +3,24 @@ node_modules/
 
 # Python
 venv/
+.venv/
+backend/venv/
+backend/.venv/
 __pycache__/
 *.pyc
 
-# Environment variables
+# Environment variables & secrets
 .env
+.env.*
+!.env.example
 
-# Build folders
+# Build & mobile cache folders
 dist/
 build/
+.expo/
+
+# Archives
+*.zip
 
 # VS Code
 .vscode/

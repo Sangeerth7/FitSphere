@@ -1,21 +1,27 @@
-from django.urls import path, include
+from django.urls import include, path
 from rest_framework.routers import DefaultRouter
+from rest_framework_simplejwt.views import TokenRefreshView
 
 from .views import (
-    RegisterView,
-    LoginView,
+    AttendanceViewSet,
+    ChangePasswordView,
+    DietPlanViewSet,
+    ExerciseViewSet,
     GenerateDietPlanView,
     GenerateWorkoutPlanView,
+    LoginView,
+    MeView,
     MemberViewSet,
-    TrainerListCreateView,
-    TrainerDetailView,
-    MembershipPlanViewSet,
     MembershipEnrollmentViewSet,
+    MembershipPlanViewSet,
+    PasswordResetConfirmView,
+    PasswordResetRequestView,
     PaymentViewSet,
-    ExerciseViewSet,
+    ProgressLogViewSet,
+    RegisterView,
+    TrainerDetailView,
+    TrainerListCreateView,
     WorkoutPlanViewSet,
-    AttendanceViewSet,
-    DietPlanViewSet,
 )
 
 router = DefaultRouter()
@@ -27,20 +33,27 @@ router.register(r"members", MemberViewSet, basename="members")
 router.register(r"workouts", WorkoutPlanViewSet, basename="workouts")
 router.register(r"attendance", AttendanceViewSet, basename="attendance")
 router.register(r"diet-plans", DietPlanViewSet, basename="diet-plans")
+router.register(r"progress", ProgressLogViewSet, basename="progress")
+
 urlpatterns = [
     path("register/", RegisterView.as_view(), name="register"),
     path("login/", LoginView.as_view(), name="login"),
+    path("token/refresh/", TokenRefreshView.as_view(), name="token-refresh"),
+    path("change-password/", ChangePasswordView.as_view(), name="change-password"),
+    path("password-reset/", PasswordResetRequestView.as_view(), name="password-reset"),
+    path("password-reset/confirm/", PasswordResetConfirmView.as_view(), name="password-reset-confirm"),
+    path("me/", MeView.as_view(), name="me"),
 
-    # Generate personalized diet plan
+    # Generate personalized plans
     path(
         "members/<int:member_id>/generate-diet/",
         GenerateDietPlanView.as_view(),
-        name="generate-diet"
+        name="generate-diet",
     ),
     path(
         "members/<int:member_id>/generate-workout/",
         GenerateWorkoutPlanView.as_view(),
-        name="generate-workout"
+        name="generate-workout",
     ),
 
     # API ViewSets

@@ -88,7 +88,7 @@ def validate_workout_recommendation(payload):
     goal = _goal(payload.get("goal"))
     weekly_days = _positive_int(payload.get("weekly_days"), "weekly_days", 1, 7)
     exercises = payload.get("exercises")
-    if not isinstance(exercises, list) or not 1 <= len(exercises) <= 30:
+    if not isinstance(exercises, list) or not 1 <= len(exercises) <= 42:
         raise RecommendationValidationError("Workout recommendation must contain exercises.")
 
     validated_exercises = []
@@ -98,8 +98,12 @@ def validate_workout_recommendation(payload):
         day = _positive_int(exercise.get("day"), "day", 1, weekly_days)
         if not isinstance(name, str) or not name.strip() or len(name) > 100:
             raise RecommendationValidationError("Each exercise must have a valid name.")
+        weekday = str(exercise.get("weekday", "")).strip()[:20]
+        split_focus = str(exercise.get("split_focus", "")).strip()[:60]
         validated_exercises.append({
             "day": day,
+            "weekday": weekday,
+            "split_focus": split_focus,
             "name": name.strip(),
             "sets": _positive_int(exercise.get("sets"), "sets", 1, 10),
             "reps": _positive_int(exercise.get("reps"), "reps", 1, 100),

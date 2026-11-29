@@ -1,7 +1,15 @@
+from datetime import datetime, timedelta
+from decimal import Decimal
+import zoneinfo
+
+from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.test import TestCase
-from django.test import override_settings
+from django.core import mail
+from django.core.management import call_command
+from django.db.models import ProtectedError
+from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIClient
 from unittest.mock import patch
 
@@ -14,6 +22,7 @@ from .models import (
 	MembershipEnrollment,
 	MembershipPlan,
 	Payment,
+	ProgressLog,
 	Trainer,
 	WorkoutPlan,
 )
@@ -147,6 +156,8 @@ class WorkoutRecommendationTests(TestCase):
 			qualification="Certified trainer",
 			salary=30000,
 		)
+		self.member.assigned_trainer = self.trainer
+		self.member.save(update_fields=["assigned_trainer"])
 
 	def test_different_goals_generate_different_plans(self):
 		self.member.goal = "weight_loss"
@@ -179,9 +190,11 @@ class WorkoutRecommendationTests(TestCase):
 		plan = recommend_workout(self.member, self.trainer)
 
 		self.assertIsInstance(plan, WorkoutPlan)
-		self.assertEqual(plan.exercises.count(), 6)
-		self.assertEqual(Exercise.objects.filter(workout=plan).count(), 6)
+		self.assertEqual(plan.exercises.count(), 20)
+		self.assertEqual(Exercise.objects.filter(workout=plan).count(), 20)
 		self.assertTrue(all(exercise.notes.startswith("Day ") for exercise in plan.exercises.all()))
+		self.assertTrue(any("Monday - Chest & Triceps" in exercise.notes for exercise in plan.exercises.all()))
+		self.assertTrue(any("Tuesday - Back & Biceps" in exercise.notes for exercise in plan.exercises.all()))
 
 	def test_missing_member_data_is_rejected_without_creating_plan(self):
 		self.member.height = None
@@ -207,13 +220,15 @@ class WorkoutRecommendationTests(TestCase):
 
 	@override_settings(AI_RECOMMENDATIONS_ENABLED=False)
 	def test_generate_workout_endpoint_returns_plan_summary(self):
-		response = self.client.post(
+		client = APIClient()
+		client.force_authenticate(user=self.trainer.user)
+		response = client.post(
 			reverse("generate-workout", kwargs={"member_id": self.member.id}),
-			content_type="application/json",
 		)
 
 		self.assertEqual(response.status_code, 200)
-		self.assertEqual(response.json()["exercise_count"], 6)
+		self.assertEqual(response.json()["exercise_count"], 20)
+		self.assertEqual(WorkoutPlan.objects.get(id=response.json()["workout_plan_id"]).trainer, self.trainer)
 
 
 class DietPlanAPITests(TestCase):
@@ -377,6 +392,27 @@ class TrainerAPITests(TestCase):
 		self.assertEqual(update_response.status_code, 200)
 		self.assertEqual(delete_response.status_code, 204)
 
+	def test_admin_can_create_trainer_in_one_step_without_existing_user_id(self):
+		self.client.force_authenticate(user=self.admin_user)
+		response = self.client.post(
+			reverse("trainer-list"),
+			{
+				"username": "quick-trainer",
+				"email": "quick@fitsphere.local",
+				"phone": "9876543210",
+				"password": "StrongPassword123",
+				"specialization": "Strength & Conditioning",
+				"experience": 4,
+				"qualification": "ACE",
+				"salary": "32000",
+			},
+		)
+
+		self.assertEqual(response.status_code, 201)
+		self.assertEqual(response.data["username"], "quick-trainer")
+		self.assertEqual(response.data["phone"], "9876543210")
+		self.assertEqual(get_user_model().objects.get(username="quick-trainer").role, "trainer")
+
 	def test_non_admin_cannot_mutate_trainers(self):
 		self.client.force_authenticate(user=self.member_user)
 
@@ -420,13 +456,18 @@ class MembershipAPITests(TestCase):
 			reverse("plans-list"),
 			{
 				"name": "Annual",
+				"tier": "platinum",
 				"price": "5000.00",
 				"duration_months": 12,
 				"description": "Annual access",
+				"benefits": ["24/7 VIP access", "1-on-1 personal coaching"],
 			},
+			format="json",
 		)
 
 		self.assertEqual(create_response.status_code, 201)
+		self.assertEqual(create_response.data["tier"], "platinum")
+		self.assertEqual(len(create_response.data["benefits"]), 2)
 		plan_id = create_response.data["id"]
 		self.assertEqual(self.client.get(reverse("plans-list")).status_code, 200)
 		self.assertEqual(
@@ -485,10 +526,39 @@ class MembershipAPITests(TestCase):
 		self.assertEqual(self.client.get(reverse("plans-list")).status_code, 401)
 		self.assertEqual(self.client.get(reverse("enrollments-list")).status_code, 401)
 
+	def test_admin_can_create_member_in_one_step_without_existing_user_id(self):
+		self.client.force_authenticate(user=self.admin_user)
+		response = self.client.post(
+			reverse("members-list"),
+			{
+				"username": "quick-member",
+				"email": "quickmember@fitsphere.local",
+				"password": "StrongPassword123",
+				"phone": "9998887776",
+				"age": 25,
+				"gender": "male",
+				"height": 176,
+				"weight": 74,
+				"goal": "muscle_gain",
+				"activity_level": "moderate",
+				"fitness_level": "intermediate",
+				"diet_preference": "non_vegetarian",
+			},
+		)
+
+		self.assertEqual(response.status_code, 201)
+		self.assertEqual(response.data["username"], "quick-member")
+		self.assertEqual(get_user_model().objects.get(username="quick-member").role, "member")
+
 
 class PaymentAPITests(TestCase):
 	def setUp(self):
 		self.client = APIClient()
+		self.admin_user = get_user_model().objects.create_user(
+			username="payment-admin",
+			password="test-password",
+			role="admin",
+		)
 		self.member_user = get_user_model().objects.create_user(
 			username="payment-member",
 			password="test-password",
@@ -497,7 +567,7 @@ class PaymentAPITests(TestCase):
 		self.member = Member.objects.create(user=self.member_user)
 		self.plan = MembershipPlan.objects.create(
 			name="Payment Plan",
-			price="1750.00",
+			price="1000.00",
 			duration_months=3,
 		)
 		self.enrollment = MembershipEnrollment.objects.create(
@@ -505,28 +575,73 @@ class PaymentAPITests(TestCase):
 			plan=self.plan,
 			start_date="2026-09-12",
 			end_date="2026-12-12",
+			discount_amount="100.00",
+			gst_rate="18.00",
+			status="pending_payment",
 		)
 
-	def test_authenticated_user_can_create_payment_with_derived_amount(self):
+	def test_member_cannot_mark_own_payment_paid_and_gst_due_is_calculated(self):
 		self.client.force_authenticate(user=self.member_user)
 
 		response = self.client.post(
 			reverse("payments-list"),
 			{
 				"enrollment": self.enrollment.id,
-				"amount": "1.00",
 				"payment_method": "upi",
 				"status": "paid",
 			},
 		)
 
 		self.assertEqual(response.status_code, 201)
-		self.assertEqual(response.data["amount"], "1750.00")
+		self.assertEqual(response.data["status"], "pending")
+		# (1000 - 100) * 1.18 = 1062.00
+		self.assertEqual(response.data["amount"], "1062.00")
+		self.enrollment.refresh_from_db()
+		self.assertEqual(self.enrollment.status, "pending_payment")
+
+	def test_partial_payments_admin_mark_paid_and_receipt_activate_enrollment(self):
+		self.client.force_authenticate(user=self.admin_user)
+
+		first = self.client.post(
+			reverse("payments-list"),
+			{
+				"enrollment": self.enrollment.id,
+				"amount": "500.00",
+				"payment_method": "cash",
+				"status": "pending",
+			},
+		)
+		self.assertEqual(first.status_code, 201)
+		mark_first = self.client.post(f"/api/accounts/payments/{first.data['id']}/mark-paid/")
+		self.assertEqual(mark_first.status_code, 200)
+		self.assertEqual(mark_first.data["status"], "paid")
+		self.assertTrue(mark_first.data["receipt_number"].startswith("FS-"))
+		self.enrollment.refresh_from_db()
+		self.assertEqual(self.enrollment.status, "pending_payment")
+		self.assertEqual(self.enrollment.due_amount, Decimal("562.00"))
+
+		second = self.client.post(
+			reverse("payments-list"),
+			{
+				"enrollment": self.enrollment.id,
+				"amount": "562.00",
+				"payment_method": "upi",
+				"status": "paid",
+			},
+		)
+		self.assertEqual(second.status_code, 201)
+		self.enrollment.refresh_from_db()
+		self.assertEqual(self.enrollment.status, "active")
+		self.assertEqual(self.enrollment.due_amount, Decimal("0.00"))
+
+		receipt_res = self.client.get(f"/api/accounts/payments/{second.data['id']}/receipt/")
+		self.assertEqual(receipt_res.status_code, 200)
+		self.assertEqual(receipt_res.data["due_remaining"], Decimal("0.00"))
 
 	def test_payment_list_and_retrieve_require_authentication(self):
 		payment = Payment.objects.create(
 			enrollment=self.enrollment,
-			amount=self.plan.price,
+			amount=self.enrollment.total_amount,
 			payment_method="cash",
 			status="pending",
 		)
@@ -563,12 +678,30 @@ class PaymentAPITests(TestCase):
 class AttendanceAPITests(TestCase):
 	def setUp(self):
 		self.client = APIClient()
+		self.admin_user = get_user_model().objects.create_user(
+			username="attendance-admin",
+			password="test-password",
+			role="admin",
+		)
 		self.user = get_user_model().objects.create_user(
 			username="attendance-member",
 			password="test-password",
 			role="member",
 		)
 		self.member = Member.objects.create(user=self.user)
+		self.plan = MembershipPlan.objects.create(
+			name="Monthly",
+			price="1000.00",
+			duration_months=1,
+		)
+		today = timezone.localdate()
+		self.enrollment = MembershipEnrollment.objects.create(
+			member=self.member,
+			plan=self.plan,
+			start_date=today - timedelta(days=1),
+			end_date=today + timedelta(days=29),
+			status="active",
+		)
 
 	def test_authenticated_user_can_mark_attendance(self):
 		self.client.force_authenticate(user=self.user)
@@ -586,6 +719,21 @@ class AttendanceAPITests(TestCase):
 		self.assertEqual(response.data["member"], self.member.id)
 		self.assertEqual(response.data["check_in"], "09:00:00")
 		self.assertIsNotNone(response.data["date"])
+
+	def test_member_without_active_membership_cannot_check_in(self):
+		self.enrollment.status = "expired"
+		self.enrollment.save(update_fields=["status"])
+		self.client.force_authenticate(user=self.user)
+
+		response = self.client.post(
+			reverse("attendance-list"),
+			{
+				"member": self.member.id,
+				"check_in": "09:00:00",
+				"status": "present",
+			},
+		)
+		self.assertEqual(response.status_code, 400)
 
 	def test_attendance_can_be_listed_and_retrieved(self):
 		attendance = Attendance.objects.create(
@@ -605,7 +753,7 @@ class AttendanceAPITests(TestCase):
 		self.assertEqual(detail_response.status_code, 200)
 		self.assertEqual(detail_response.data["check_out"], "17:00:00")
 
-	def test_attendance_can_be_updated_and_deleted(self):
+	def test_member_checkout_validated_and_checkin_immutable_and_admin_deletes(self):
 		attendance = Attendance.objects.create(
 			member=self.member,
 			check_in="09:00:00",
@@ -613,16 +761,34 @@ class AttendanceAPITests(TestCase):
 		)
 		self.client.force_authenticate(user=self.user)
 
+		bad_checkout = self.client.patch(
+			reverse("attendance-detail", kwargs={"pk": attendance.id}),
+			{"check_out": "08:30:00"},
+		)
+		self.assertEqual(bad_checkout.status_code, 400)
+
+		bad_checkin = self.client.patch(
+			reverse("attendance-detail", kwargs={"pk": attendance.id}),
+			{"check_in": "07:00:00"},
+		)
+		self.assertEqual(bad_checkin.status_code, 400)
+
 		update_response = self.client.patch(
 			reverse("attendance-detail", kwargs={"pk": attendance.id}),
-			{"check_out": "17:00:00", "status": "present"},
+			{"check_out": "17:00:00"},
 		)
-		delete_response = self.client.delete(
+		self.assertEqual(update_response.status_code, 200)
+
+		member_delete = self.client.delete(
 			reverse("attendance-detail", kwargs={"pk": attendance.id})
 		)
+		self.assertEqual(member_delete.status_code, 403)
 
-		self.assertEqual(update_response.status_code, 200)
-		self.assertEqual(delete_response.status_code, 204)
+		self.client.force_authenticate(user=self.admin_user)
+		admin_delete = self.client.delete(
+			reverse("attendance-detail", kwargs={"pk": attendance.id})
+		)
+		self.assertEqual(admin_delete.status_code, 204)
 
 	def test_invalid_member_returns_validation_error(self):
 		self.client.force_authenticate(user=self.user)
@@ -715,6 +881,8 @@ class AIRecommendationTests(TestCase):
 			qualification="Certified trainer",
 			salary=30000,
 		)
+		self.member.assigned_trainer = self.trainer
+		self.member.save(update_fields=["assigned_trainer"])
 
 	@staticmethod
 	def diet_payload(food="Oats with banana"):
@@ -779,7 +947,7 @@ class AIRecommendationTests(TestCase):
 		plan, source = recommend_workout_with_ai(self.member)
 
 		self.assertEqual(source, "rule_based")
-		self.assertEqual(plan.exercises.count(), 6)
+		self.assertEqual(plan.exercises.count(), 20)
 
 	@override_settings(AI_RECOMMENDATIONS_ENABLED=True)
 	@patch("accounts.services.ai_recommender.generate_json")
@@ -799,7 +967,7 @@ class AIRecommendationTests(TestCase):
 		plan, source = recommend_workout_with_ai(self.member)
 
 		self.assertEqual(source, "rule_based")
-		self.assertEqual(plan.exercises.count(), 6)
+		self.assertEqual(plan.exercises.count(), 20)
 
 	@override_settings(AI_RECOMMENDATIONS_ENABLED=True)
 	@patch("accounts.services.ai_recommender.generate_json")
@@ -836,4 +1004,277 @@ class AIRecommendationTests(TestCase):
 	def test_ollama_timeout_is_converted_to_unavailable_error(self, urlopen):
 		with self.assertRaises(OllamaUnavailableError):
 			generate_json("test prompt")
+
+
+class SecurityAndCoreLogicTests(TestCase):
+	def setUp(self):
+		self.client = APIClient()
+		User = get_user_model()
+		self.admin_user = User.objects.create_user(
+			username="sec-admin",
+			email="sec-admin@fitsphere.local",
+			password="StrongPassword123!",
+			role="admin",
+		)
+		self.trainer1_user = User.objects.create_user(
+			username="sec-trainer1",
+			email="trainer1@fitsphere.local",
+			password="StrongPassword123!",
+			role="trainer",
+		)
+		self.trainer2_user = User.objects.create_user(
+			username="sec-trainer2",
+			email="trainer2@fitsphere.local",
+			password="StrongPassword123!",
+			role="trainer",
+		)
+		self.member1_user = User.objects.create_user(
+			username="sec-member1",
+			email="member1@fitsphere.local",
+			password="StrongPassword123!",
+			role="member",
+		)
+		self.member2_user = User.objects.create_user(
+			username="sec-member2",
+			email="member2@fitsphere.local",
+			password="StrongPassword123!",
+			role="member",
+		)
+		self.trainer1 = Trainer.objects.create(
+			user=self.trainer1_user,
+			specialization="Strength",
+			experience=4,
+			qualification="ACE",
+			salary="35000.00",
+		)
+		self.trainer2 = Trainer.objects.create(
+			user=self.trainer2_user,
+			specialization="Cardio",
+			experience=3,
+			qualification="NASM",
+			salary="28000.00",
+		)
+		self.member1 = Member.objects.create(
+			user=self.member1_user,
+			height=175,
+			weight=75,
+			assigned_trainer=self.trainer1,
+		)
+		self.member2 = Member.objects.create(
+			user=self.member2_user,
+			height=170,
+			weight=68,
+			assigned_trainer=self.trainer2,
+		)
+		self.plan = MembershipPlan.objects.create(
+			name="Gold",
+			tier="gold",
+			price="2000.00",
+			duration_months=1,
+		)
+
+	def test_register_cannot_escalate_role_to_admin(self):
+		blocked = self.client.post(
+			reverse("register"),
+			{
+				"username": "attacker",
+				"email": "attacker@fitsphere.local",
+				"password": "StrongPassword123!",
+				"role": "admin",
+			},
+		)
+		self.assertEqual(blocked.status_code, 400)
+
+		ok = self.client.post(
+			reverse("register"),
+			{
+				"username": "cleanmember",
+				"email": "cleanmember@fitsphere.local",
+				"password": "StrongPassword123!",
+			},
+		)
+		self.assertEqual(ok.status_code, 201)
+		created_user = get_user_model().objects.get(username="cleanmember")
+		self.assertEqual(created_user.role, "member")
+		self.assertTrue(hasattr(created_user, "member_profile"))
+
+	def test_jwt_lifetime_and_token_refresh(self):
+		self.assertGreaterEqual(settings.SIMPLE_JWT["ACCESS_TOKEN_LIFETIME"], timedelta(minutes=30))
+		login_res = self.client.post(
+			reverse("login"),
+			{"username": "sec-member1", "password": "StrongPassword123!"},
+		)
+		self.assertEqual(login_res.status_code, 200)
+		refresh_res = self.client.post(
+			reverse("token-refresh"),
+			{"refresh": login_res.data["refresh"]},
+		)
+		self.assertEqual(refresh_res.status_code, 200)
+		self.assertIn("access", refresh_res.data)
+
+	def test_trainer_salary_hidden_from_non_admins(self):
+		self.client.force_authenticate(user=self.member1_user)
+		res = self.client.get(reverse("trainer-list"))
+		self.assertEqual(res.status_code, 200)
+		self.assertNotIn("salary", res.data["results"][0])
+
+		self.client.force_authenticate(user=self.admin_user)
+		admin_res = self.client.get(reverse("trainer-list"))
+		self.assertIn("salary", admin_res.data["results"][0])
+
+	def test_exercise_scoping_and_trainer_ownership(self):
+		wp1 = WorkoutPlan.objects.create(
+			trainer=self.trainer1,
+			member=self.member1,
+			title="Plan 1",
+			description="Member 1",
+		)
+		wp2 = WorkoutPlan.objects.create(
+			trainer=self.trainer2,
+			member=self.member2,
+			title="Plan 2",
+			description="Member 2",
+		)
+		ex1 = Exercise.objects.create(workout=wp1, name="Bench Press", sets=3, reps=10)
+		ex2 = Exercise.objects.create(workout=wp2, name="Deadlift", sets=3, reps=8)
+
+		self.client.force_authenticate(user=self.member1_user)
+		member_res = self.client.get(reverse("exercises-list"))
+		self.assertEqual([e["id"] for e in member_res.data["results"]], [ex1.id])
+
+		self.client.force_authenticate(user=self.trainer1_user)
+		trainer_res = self.client.get(reverse("exercises-list"))
+		self.assertEqual([e["id"] for e in trainer_res.data["results"]], [ex1.id])
+
+		cross_create = self.client.post(
+			reverse("exercises-list"),
+			{"workout": wp2.id, "name": "Hack", "sets": 3, "reps": 10},
+		)
+		self.assertEqual(cross_create.status_code, 403)
+		cross_patch = self.client.patch(
+			reverse("exercises-detail", kwargs={"pk": ex2.id}),
+			{"name": "Tampered"},
+		)
+		self.assertEqual(cross_patch.status_code, 404)
+
+	def test_soft_delete_member_preserves_financial_records(self):
+		enrollment = MembershipEnrollment.objects.create(
+			member=self.member1,
+			plan=self.plan,
+			start_date=timezone.localdate(),
+			end_date=timezone.localdate() + timedelta(days=30),
+			status="active",
+		)
+		payment = Payment.objects.create(
+			enrollment=enrollment,
+			amount=enrollment.total_amount,
+			payment_method="card",
+			status="paid",
+		)
+
+		self.client.force_authenticate(user=self.admin_user)
+		del_res = self.client.delete(reverse("members-detail", kwargs={"pk": self.member1.id}))
+		self.assertEqual(del_res.status_code, 204)
+
+		self.member1.refresh_from_db()
+		self.member1_user.refresh_from_db()
+		self.assertFalse(self.member1.is_active)
+		self.assertFalse(self.member1_user.is_active)
+		self.assertTrue(Payment.objects.filter(id=payment.id).exists())
+
+		with self.assertRaises(ProtectedError):
+			self.member1.delete()
+
+	def test_timezone_is_kolkata_and_localdate_between_midnight_and_530_ist(self):
+		self.assertEqual(settings.TIME_ZONE, "Asia/Kolkata")
+		ist = zoneinfo.ZoneInfo("Asia/Kolkata")
+		ist_0230 = datetime(2026, 11, 29, 2, 30, tzinfo=ist)
+		with patch("django.utils.timezone.now", return_value=ist_0230.astimezone(zoneinfo.ZoneInfo("UTC"))):
+			self.assertEqual(str(timezone.localdate()), "2026-11-29")
+
+	def test_overlapping_enrollments_blocked_renewal_and_expiry_work(self):
+		today = timezone.localdate()
+		self.client.force_authenticate(user=self.member1_user)
+		first = self.client.post(
+			reverse("enrollments-list"),
+			{"member": self.member1.id, "plan": self.plan.id, "start_date": str(today)},
+		)
+		self.assertEqual(first.status_code, 201)
+		self.assertEqual(first.data["status"], "pending_payment")
+
+		overlap = self.client.post(
+			reverse("enrollments-list"),
+			{"member": self.member1.id, "plan": self.plan.id, "start_date": str(today)},
+		)
+		self.assertEqual(overlap.status_code, 400)
+
+		renew = self.client.post(f"/api/accounts/enrollments/{first.data['id']}/renew/")
+		self.assertEqual(renew.status_code, 201)
+		self.assertEqual(renew.data["renewed_from"], first.data["id"])
+
+		past = MembershipEnrollment.objects.create(
+			member=self.member2,
+			plan=self.plan,
+			start_date=today - timedelta(days=40),
+			end_date=today - timedelta(days=5),
+			status="active",
+		)
+		call_command("expire_memberships")
+		past.refresh_from_db()
+		self.assertEqual(past.status, "expired")
+
+	def test_trainer_assignment_scoping_and_progress_history(self):
+		self.client.force_authenticate(user=self.trainer1_user)
+		members_res = self.client.get(reverse("members-list"))
+		self.assertEqual([m["id"] for m in members_res.data["results"]], [self.member1.id])
+
+		blocked_workout = self.client.post(
+			reverse("workouts-list"),
+			{"member": self.member2.id, "title": "Unassigned", "description": "Denied"},
+		)
+		self.assertEqual(blocked_workout.status_code, 403)
+
+		self.client.force_authenticate(user=self.member1_user)
+		self.client.patch(reverse("me"), {"weight": "73.50"})
+		p_res = self.client.post(
+			reverse("progress-list"),
+			{"member": self.member1.id, "weight": "72.00", "waist_cm": "80.00"},
+			format="json",
+		)
+		self.assertEqual(p_res.status_code, 201)
+		summary = self.client.get(reverse("progress-summary"))
+		self.assertEqual(summary.status_code, 200)
+		self.assertEqual(summary.data["current_weight"], "72.00")
+		self.assertGreaterEqual(summary.data["count"], 1)
+
+	def test_password_change_and_reset_flow(self):
+		self.client.force_authenticate(user=self.member1_user)
+		change_res = self.client.post(
+			reverse("change-password"),
+			{"old_password": "StrongPassword123!", "new_password": "EvenStrongerPassword456!"},
+		)
+		self.assertEqual(change_res.status_code, 200)
+
+		self.client.force_authenticate(user=None)
+		req_res = self.client.post(
+			reverse("password-reset"),
+			{"email": "member1@fitsphere.local"},
+		)
+		self.assertEqual(req_res.status_code, 200)
+		self.assertEqual(len(mail.outbox), 1)
+		body = mail.outbox[0].body
+		uid = body.split("uid=")[1].split(" and ")[0].strip()
+		token = body.split("token=")[1].split(" to ")[0].strip()
+
+		confirm_res = self.client.post(
+			reverse("password-reset-confirm"),
+			{"uid": uid, "token": token, "new_password": "ResetPassword789!"},
+		)
+		self.assertEqual(confirm_res.status_code, 200)
+
+		login_res = self.client.post(
+			reverse("login"),
+			{"username": "sec-member1", "password": "ResetPassword789!"},
+		)
+		self.assertEqual(login_res.status_code, 200)
 

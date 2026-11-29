@@ -1,6 +1,11 @@
+from decimal import Decimal
+import uuid
+
 from django.db import models
+from django.db.models import Sum
 from django.contrib.auth.models import AbstractUser
 from django.core.validators import MinValueValidator
+from django.utils import timezone
 
 
 class User(AbstractUser):
@@ -92,7 +97,17 @@ class Member(models.Model):
         null=True,
     )
 
-    join_date = models.DateField(auto_now_add=True)
+    assigned_trainer = models.ForeignKey(
+        "Trainer",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="assigned_members",
+    )
+
+    is_active = models.BooleanField(default=True)
+
+    join_date = models.DateField(default=timezone.localdate)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -132,7 +147,19 @@ class Trainer(models.Model):
 
 
 class MembershipPlan(models.Model):
+    TIER_CHOICES = [
+        ("silver", "Silver"),
+        ("gold", "Gold"),
+        ("platinum", "Platinum"),
+    ]
+
     name = models.CharField(max_length=100)
+
+    tier = models.CharField(
+        max_length=20,
+        choices=TIER_CHOICES,
+        default="silver",
+    )
 
     price = models.DecimalField(
         max_digits=10,
@@ -146,6 +173,8 @@ class MembershipPlan(models.Model):
 
     description = models.TextField(blank=True, null=True)
 
+    benefits = models.JSONField(default=list, blank=True)
+
     active = models.BooleanField(default=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -157,6 +186,7 @@ class MembershipPlan(models.Model):
 
 class MembershipEnrollment(models.Model):
     STATUS_CHOICES = [
+        ("pending_payment", "Pending Payment"),
         ("active", "Active"),
         ("expired", "Expired"),
         ("cancelled", "Cancelled"),
@@ -164,26 +194,75 @@ class MembershipEnrollment(models.Model):
 
     member = models.ForeignKey(
         Member,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="enrollments"
     )
 
     plan = models.ForeignKey(
         MembershipPlan,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="enrollments"
     )
 
     start_date = models.DateField()
     end_date = models.DateField()
 
+    discount_amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        validators=[MinValueValidator(0)],
+    )
+
+    gst_rate = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal("18.00"),
+        validators=[MinValueValidator(0)],
+    )
+
+    renewed_from = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="renewals",
+    )
+
     status = models.CharField(
         max_length=20,
         choices=STATUS_CHOICES,
-        default="active"
+        default="pending_payment"
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def subtotal_amount(self):
+        return Decimal(self.plan.price).quantize(Decimal("0.01"))
+
+    @property
+    def taxable_amount(self):
+        taxable = self.subtotal_amount - Decimal(self.discount_amount or 0)
+        return max(Decimal("0.00"), taxable).quantize(Decimal("0.01"))
+
+    @property
+    def gst_amount(self):
+        rate = Decimal(self.gst_rate or 0)
+        return (self.taxable_amount * rate / Decimal("100.00")).quantize(Decimal("0.01"))
+
+    @property
+    def total_amount(self):
+        return (self.taxable_amount + self.gst_amount).quantize(Decimal("0.01"))
+
+    @property
+    def paid_amount(self):
+        total = self.payments.filter(status="paid").aggregate(total=Sum("amount"))["total"]
+        return Decimal(total or 0).quantize(Decimal("0.01"))
+
+    @property
+    def due_amount(self):
+        return max(Decimal("0.00"), self.total_amount - self.paid_amount).quantize(Decimal("0.01"))
 
     def __str__(self):
         return f"{self.member.user.username} - {self.plan.name}"
@@ -204,7 +283,7 @@ class Payment(models.Model):
 
     enrollment = models.ForeignKey(
         MembershipEnrollment,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="payments"
     )
 
@@ -225,9 +304,50 @@ class Payment(models.Model):
         default="pending"
     )
 
-    payment_date = models.DateField(auto_now_add=True)
+    transaction_id = models.CharField(
+        max_length=64,
+        unique=True,
+        blank=True,
+        null=True,
+    )
+
+    receipt_number = models.CharField(
+        max_length=64,
+        unique=True,
+        blank=True,
+        null=True,
+    )
+
+    notes = models.TextField(blank=True, default="")
+
+    payment_date = models.DateField(default=timezone.localdate)
+
+    paid_at = models.DateTimeField(blank=True, null=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
+
+    def ensure_payment_metadata(self):
+        if not self.transaction_id:
+            self.transaction_id = f"TXN-{uuid.uuid4().hex[:12].upper()}"
+        if self.status == "paid":
+            if not self.paid_at:
+                self.paid_at = timezone.now()
+            if not self.receipt_number:
+                date_part = timezone.localdate().strftime("%Y%m%d")
+                self.receipt_number = f"FS-{date_part}-{uuid.uuid4().hex[:6].upper()}"
+
+    def sync_enrollment_status(self):
+        if self.status != "paid":
+            return
+        enrollment = self.enrollment
+        if enrollment.due_amount <= Decimal("0.00") and enrollment.status == "pending_payment":
+            enrollment.status = "active"
+            enrollment.save(update_fields=["status"])
+
+    def save(self, *args, **kwargs):
+        self.ensure_payment_metadata()
+        super().save(*args, **kwargs)
+        self.sync_enrollment_status()
 
     def __str__(self):
         return f"{self.enrollment.member.user.username} - ₹{self.amount}"
@@ -245,7 +365,7 @@ class Attendance(models.Model):
         related_name="attendance_records"
     )
 
-    date = models.DateField(auto_now_add=True)
+    date = models.DateField(default=timezone.localdate)
 
     check_in = models.TimeField()
 
@@ -380,3 +500,64 @@ class DietMeal(models.Model):
 
     def __str__(self):
         return f"{self.diet_plan.name} - {self.get_meal_type_display()}"
+
+
+class ProgressLog(models.Model):
+    member = models.ForeignKey(
+        Member,
+        on_delete=models.CASCADE,
+        related_name="progress_logs",
+    )
+    recorded_at = models.DateField(default=timezone.localdate)
+    weight = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        validators=[MinValueValidator(0.1)],
+    )
+    height = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        validators=[MinValueValidator(0.1)],
+        blank=True,
+        null=True,
+    )
+    bmi = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        blank=True,
+        null=True,
+    )
+    body_fat_pct = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        validators=[MinValueValidator(0)],
+        blank=True,
+        null=True,
+    )
+    chest_cm = models.DecimalField(max_digits=5, decimal_places=2, blank=True, null=True)
+    waist_cm = models.DecimalField(max_digits=5, decimal_places=2, blank=True, null=True)
+    hips_cm = models.DecimalField(max_digits=5, decimal_places=2, blank=True, null=True)
+    arms_cm = models.DecimalField(max_digits=5, decimal_places=2, blank=True, null=True)
+    notes = models.TextField(blank=True, default="")
+    recorded_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="recorded_progress_logs",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["recorded_at", "id"]
+
+    def save(self, *args, **kwargs):
+        effective_height = self.height or self.member.height
+        if effective_height and self.weight:
+            height_m = Decimal(effective_height) / Decimal("100.00")
+            if height_m > 0:
+                self.bmi = (Decimal(self.weight) / (height_m * height_m)).quantize(Decimal("0.01"))
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.member.user.username} - {self.recorded_at} ({self.weight} kg)"

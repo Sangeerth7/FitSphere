@@ -1,39 +1,85 @@
-from django.contrib.auth import authenticate
-from rest_framework import serializers
+from datetime import timedelta
+from decimal import Decimal
+
 from dateutil.relativedelta import relativedelta
+from django.contrib.auth import authenticate
+from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth.tokens import default_token_generator
+from django.db import transaction
+from django.utils import timezone
+from django.utils.encoding import force_str
+from django.utils.http import urlsafe_base64_decode
+from rest_framework import serializers
 
 from .models import (
-    User,
-    Member,
-    Trainer,
-    MembershipPlan,
-    MembershipEnrollment,
-    Payment,
-    Exercise,
-    WorkoutPlan,
     Attendance,
-    DietPlan,
     DietMeal,
+    DietPlan,
+    Exercise,
+    Member,
+    MembershipEnrollment,
+    MembershipPlan,
+    Payment,
+    ProgressLog,
+    Trainer,
+    User,
+    WorkoutPlan,
 )
+from .services.membership import get_active_enrollment, sync_expired_enrollments
+
+
+def record_progress_snapshot(member, recorded_by=None, notes="Profile measurement update"):
+    """Record a body-metric snapshot whenever a member has weight populated."""
+    if member.weight is None:
+        return None
+    today = timezone.localdate()
+    latest = member.progress_logs.order_by("-recorded_at", "-id").first()
+    if (
+        latest
+        and latest.recorded_at == today
+        and latest.weight == member.weight
+        and latest.height == member.height
+    ):
+        return latest
+    return ProgressLog.objects.create(
+        member=member,
+        recorded_at=today,
+        weight=member.weight,
+        height=member.height,
+        notes=notes,
+        recorded_by=recorded_by,
+    )
 
 
 class RegisterSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ["username", "email", "password", "role"]
-
+        fields = ["username", "email", "password"]
         extra_kwargs = {
-            "password": {"write_only": True}
+            "password": {"write_only": True, "min_length": 6},
         }
 
+    def validate(self, attrs):
+        requested_role = (self.initial_data.get("role") or "").strip().lower()
+        if requested_role and requested_role != "member":
+            raise serializers.ValidationError(
+                {"role": "Public registration only creates member accounts."}
+            )
+        return attrs
+
+    def validate_password(self, value):
+        validate_password(value)
+        return value
+
+    @transaction.atomic
     def create(self, validated_data):
         user = User.objects.create_user(
             username=validated_data["username"],
-            email=validated_data["email"],
+            email=validated_data.get("email", ""),
             password=validated_data["password"],
-            role=validated_data.get("role", "member")
+            role="member",
         )
-
+        Member.objects.get_or_create(user=user)
         return user
 
 
@@ -44,28 +90,255 @@ class LoginSerializer(serializers.Serializer):
     def validate(self, data):
         user = authenticate(
             username=data["username"],
-            password=data["password"]
+            password=data["password"],
         )
-
         if not user:
-            raise serializers.ValidationError(
-                "Invalid username or password"
-            )
+            raise serializers.ValidationError("Invalid username or password")
+        if not user.is_active:
+            raise serializers.ValidationError("This account is inactive.")
 
         data["user"] = user
         return data
 
 
+class PasswordChangeSerializer(serializers.Serializer):
+    old_password = serializers.CharField(write_only=True)
+    new_password = serializers.CharField(write_only=True)
+
+    def validate_old_password(self, value):
+        user = self.context["request"].user
+        if not user.check_password(value):
+            raise serializers.ValidationError("Current password is incorrect.")
+        return value
+
+    def validate_new_password(self, value):
+        validate_password(value, user=self.context["request"].user)
+        return value
+
+
+class PasswordResetRequestSerializer(serializers.Serializer):
+    email = serializers.EmailField(required=False, allow_blank=True)
+    username = serializers.CharField(required=False, allow_blank=True)
+
+    def validate(self, attrs):
+        email = (attrs.get("email") or "").strip()
+        username = (attrs.get("username") or "").strip()
+        if not email and not username:
+            raise serializers.ValidationError("Provide an email or username.")
+        return attrs
+
+
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    uid = serializers.CharField()
+    token = serializers.CharField()
+    new_password = serializers.CharField(write_only=True)
+
+    def validate(self, attrs):
+        try:
+            uid = force_str(urlsafe_base64_decode(attrs["uid"]))
+            user = User.objects.get(pk=uid, is_active=True)
+        except (TypeError, ValueError, OverflowError, User.DoesNotExist):
+            raise serializers.ValidationError({"uid": "Invalid reset link."})
+
+        if not default_token_generator.check_token(user, attrs["token"]):
+            raise serializers.ValidationError({"token": "Invalid or expired reset token."})
+
+        validate_password(attrs["new_password"], user=user)
+        attrs["user"] = user
+        return attrs
+
+
 class MemberSerializer(serializers.ModelSerializer):
+    username = serializers.CharField(write_only=True, required=False)
+    email = serializers.EmailField(write_only=True, required=False, allow_blank=True)
+    password = serializers.CharField(write_only=True, required=False, min_length=6)
+    user = serializers.PrimaryKeyRelatedField(queryset=User.objects.all(), required=False)
+    assigned_trainer_name = serializers.CharField(
+        source="assigned_trainer.user.username",
+        read_only=True,
+    )
+
     class Meta:
         model = Member
-        fields = "__all__"
+        fields = [
+            "id",
+            "user",
+            "username",
+            "email",
+            "password",
+            "phone",
+            "age",
+            "gender",
+            "height",
+            "weight",
+            "address",
+            "goal",
+            "activity_level",
+            "fitness_level",
+            "diet_preference",
+            "dietary_restrictions",
+            "assigned_trainer",
+            "assigned_trainer_name",
+            "is_active",
+            "join_date",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["is_active", "join_date", "created_at", "updated_at"]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["username"] = instance.user.username
+        data["email"] = instance.user.email
+        return data
+
+    def validate(self, attrs):
+        if self.instance is None and "user" not in attrs:
+            username = (attrs.get("username") or "").strip()
+            password = attrs.get("password") or ""
+            if not username:
+                raise serializers.ValidationError(
+                    {"username": "Username is required when creating a new member."}
+                )
+            if not password:
+                raise serializers.ValidationError(
+                    {"password": "Password is required when creating a new member."}
+                )
+            if User.objects.filter(username=username).exists():
+                raise serializers.ValidationError(
+                    {"username": "A user with this username already exists."}
+                )
+            attrs["username"] = username
+        return attrs
+
+    @transaction.atomic
+    def create(self, validated_data):
+        username = validated_data.pop("username", None)
+        email = validated_data.pop("email", "")
+        password = validated_data.pop("password", None)
+        if "user" not in validated_data:
+            user = User.objects.create_user(
+                username=username,
+                email=email,
+                password=password,
+                role="member",
+                phone=validated_data.get("phone") or "",
+            )
+            validated_data["user"] = user
+        member = super().create(validated_data)
+        request = self.context.get("request")
+        recorded_by = getattr(request, "user", None) if request and request.user.is_authenticated else None
+        record_progress_snapshot(member, recorded_by=recorded_by, notes="Initial profile measurement")
+        return member
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        validated_data.pop("username", None)
+        validated_data.pop("password", None)
+        email = validated_data.pop("email", None)
+        if email is not None:
+            instance.user.email = email
+        if "phone" in validated_data:
+            instance.user.phone = validated_data.get("phone") or ""
+        if email is not None or "phone" in validated_data:
+            instance.user.save()
+
+        prev_weight = instance.weight
+        prev_height = instance.height
+        member = super().update(instance, validated_data)
+        if member.weight is not None and (member.weight != prev_weight or member.height != prev_height):
+            request = self.context.get("request")
+            recorded_by = getattr(request, "user", None) if request and request.user.is_authenticated else None
+            record_progress_snapshot(member, recorded_by=recorded_by)
+        return member
 
 
 class TrainerSerializer(serializers.ModelSerializer):
+    username = serializers.CharField(write_only=True, required=False)
+    email = serializers.EmailField(write_only=True, required=False, allow_blank=True)
+    phone = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    password = serializers.CharField(write_only=True, required=False, min_length=6)
+    user = serializers.PrimaryKeyRelatedField(queryset=User.objects.all(), required=False)
+
     class Meta:
         model = Trainer
-        fields = "__all__"
+        fields = [
+            "id",
+            "user",
+            "username",
+            "email",
+            "phone",
+            "password",
+            "specialization",
+            "experience",
+            "qualification",
+            "salary",
+            "availability",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["created_at", "updated_at"]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["username"] = instance.user.username
+        data["email"] = instance.user.email
+        data["phone"] = instance.user.phone or ""
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if not (user and user.is_authenticated and user.role == "admin"):
+            data.pop("salary", None)
+        return data
+
+    def validate(self, attrs):
+        if self.instance is None and "user" not in attrs:
+            username = (attrs.get("username") or "").strip()
+            password = attrs.get("password") or ""
+            if not username:
+                raise serializers.ValidationError(
+                    {"username": "Username is required when creating a new trainer."}
+                )
+            if not password:
+                raise serializers.ValidationError(
+                    {"password": "Password is required when creating a new trainer."}
+                )
+            if User.objects.filter(username=username).exists():
+                raise serializers.ValidationError(
+                    {"username": "A user with this username already exists."}
+                )
+            attrs["username"] = username
+        return attrs
+
+    @transaction.atomic
+    def create(self, validated_data):
+        username = validated_data.pop("username", None)
+        email = validated_data.pop("email", "")
+        phone = validated_data.pop("phone", "")
+        password = validated_data.pop("password", None)
+        if "user" not in validated_data:
+            user = User.objects.create_user(
+                username=username,
+                email=email,
+                password=password,
+                role="trainer",
+                phone=phone,
+            )
+            validated_data["user"] = user
+        return super().create(validated_data)
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        validated_data.pop("username", None)
+        validated_data.pop("password", None)
+        email = validated_data.pop("email", None)
+        phone = validated_data.pop("phone", None)
+        if email is not None:
+            instance.user.email = email
+        if phone is not None:
+            instance.user.phone = phone
+        if email is not None or phone is not None:
+            instance.user.save()
+        return super().update(instance, validated_data)
 
 
 class MembershipPlanSerializer(serializers.ModelSerializer):
@@ -76,36 +349,188 @@ class MembershipPlanSerializer(serializers.ModelSerializer):
 
 
 class MembershipEnrollmentSerializer(serializers.ModelSerializer):
+    member_name = serializers.CharField(source="member.user.username", read_only=True)
+    plan_name = serializers.CharField(source="plan.name", read_only=True)
+    plan_tier = serializers.CharField(source="plan.tier", read_only=True)
+    plan_benefits = serializers.JSONField(source="plan.benefits", read_only=True)
+    plan_price = serializers.DecimalField(
+        source="plan.price",
+        max_digits=10,
+        decimal_places=2,
+        read_only=True,
+    )
+    duration_months = serializers.IntegerField(source="plan.duration_months", read_only=True)
+    subtotal_amount = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    gst_amount = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    total_amount = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    paid_amount = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    due_amount = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+
     class Meta:
         model = MembershipEnrollment
-        fields = "__all__"
-        read_only_fields = ["end_date"]
+        fields = [
+            "id",
+            "member",
+            "member_name",
+            "plan",
+            "plan_name",
+            "plan_tier",
+            "plan_benefits",
+            "plan_price",
+            "duration_months",
+            "start_date",
+            "end_date",
+            "discount_amount",
+            "gst_rate",
+            "subtotal_amount",
+            "gst_amount",
+            "total_amount",
+            "paid_amount",
+            "due_amount",
+            "renewed_from",
+            "status",
+            "created_at",
+        ]
+        read_only_fields = ["end_date", "renewed_from", "created_at"]
+
+    def validate(self, attrs):
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        is_admin = bool(user and user.is_authenticated and user.role == "admin")
+
+        if self.instance is None:
+            member = attrs["member"]
+            plan = attrs["plan"]
+            start_date = attrs["start_date"]
+            if not member.is_active:
+                raise serializers.ValidationError({"member": "Inactive members cannot be enrolled."})
+
+            discount = Decimal(attrs.get("discount_amount") or 0)
+            if not is_admin:
+                attrs["discount_amount"] = Decimal("0.00")
+                attrs.pop("gst_rate", None)
+                attrs["status"] = "pending_payment"
+            elif discount > plan.price:
+                raise serializers.ValidationError(
+                    {"discount_amount": "Discount cannot exceed plan price."}
+                )
+
+            end_date = start_date + relativedelta(months=plan.duration_months)
+            sync_expired_enrollments(member=member)
+
+            overlap_qs = MembershipEnrollment.objects.filter(
+                member=member,
+                status__in=["active", "pending_payment"],
+                start_date__lte=end_date,
+                end_date__gte=start_date,
+            )
+            if overlap_qs.exists():
+                raise serializers.ValidationError(
+                    {
+                        "non_field_errors": (
+                            "Member already has an active or pending enrollment overlapping this period. "
+                            "Renew or cancel the existing enrollment first."
+                        )
+                    }
+                )
+            attrs["end_date"] = end_date
+        return attrs
 
     def create(self, validated_data):
-        plan = validated_data["plan"]
-        start_date = validated_data["start_date"]
-
-        validated_data["end_date"] = (
-            start_date + relativedelta(
+        if "end_date" not in validated_data:
+            plan = validated_data["plan"]
+            validated_data["end_date"] = validated_data["start_date"] + relativedelta(
                 months=plan.duration_months
             )
-        )
-
         return super().create(validated_data)
 
 
 class PaymentSerializer(serializers.ModelSerializer):
+    member_name = serializers.CharField(source="enrollment.member.user.username", read_only=True)
+    plan_name = serializers.CharField(source="enrollment.plan.name", read_only=True)
+    amount = serializers.DecimalField(max_digits=10, decimal_places=2, required=False)
+    enrollment_total = serializers.DecimalField(
+        source="enrollment.total_amount",
+        max_digits=10,
+        decimal_places=2,
+        read_only=True,
+    )
+    enrollment_paid = serializers.DecimalField(
+        source="enrollment.paid_amount",
+        max_digits=10,
+        decimal_places=2,
+        read_only=True,
+    )
+    enrollment_due = serializers.DecimalField(
+        source="enrollment.due_amount",
+        max_digits=10,
+        decimal_places=2,
+        read_only=True,
+    )
+
     class Meta:
         model = Payment
-        fields = "__all__"
-        read_only_fields = ["amount", "payment_date", "created_at"]
+        fields = [
+            "id",
+            "enrollment",
+            "member_name",
+            "plan_name",
+            "amount",
+            "payment_method",
+            "status",
+            "transaction_id",
+            "receipt_number",
+            "notes",
+            "payment_date",
+            "paid_at",
+            "created_at",
+            "enrollment_total",
+            "enrollment_paid",
+            "enrollment_due",
+        ]
+        read_only_fields = ["transaction_id", "receipt_number", "payment_date", "paid_at", "created_at"]
 
-    def create(self, validated_data):
-        enrollment = validated_data["enrollment"]
+    def validate(self, attrs):
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        is_admin = bool(user and user.is_authenticated and user.role == "admin")
 
-        validated_data["amount"] = enrollment.plan.price
+        if self.instance is None:
+            enrollment = attrs["enrollment"]
+            sync_expired_enrollments(member=enrollment.member)
+            enrollment.refresh_from_db()
 
-        return super().create(validated_data)
+            if enrollment.status in {"expired", "cancelled"}:
+                raise serializers.ValidationError(
+                    {"enrollment": f"Cannot pay for a {enrollment.status} enrollment."}
+                )
+
+            due = enrollment.due_amount
+            if due <= Decimal("0.00"):
+                raise serializers.ValidationError(
+                    {"enrollment": "This enrollment has no remaining due balance."}
+                )
+
+            requested_amount = attrs.get("amount")
+            if requested_amount is None:
+                attrs["amount"] = due
+            else:
+                requested_amount = Decimal(requested_amount)
+                if requested_amount <= Decimal("0.00"):
+                    raise serializers.ValidationError({"amount": "Payment amount must be greater than zero."})
+                if requested_amount > due:
+                    raise serializers.ValidationError(
+                        {"amount": f"Payment amount cannot exceed remaining due balance ({due})."}
+                    )
+                attrs["amount"] = requested_amount.quantize(Decimal("0.01"))
+
+            if not is_admin:
+                attrs["status"] = "pending"
+        else:
+            if not is_admin:
+                attrs.pop("status", None)
+                attrs.pop("amount", None)
+        return attrs
 
 
 class ExerciseSerializer(serializers.ModelSerializer):
@@ -114,33 +539,140 @@ class ExerciseSerializer(serializers.ModelSerializer):
         fields = "__all__"
 
 
+class NestedExerciseSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Exercise
+        fields = ["id", "name", "sets", "reps", "rest_seconds", "notes"]
+        read_only_fields = ["id"]
+
+
 class WorkoutPlanSerializer(serializers.ModelSerializer):
+    member_name = serializers.CharField(source="member.user.username", read_only=True)
+    trainer_name = serializers.CharField(source="trainer.user.username", read_only=True)
+    trainer = serializers.PrimaryKeyRelatedField(queryset=Trainer.objects.all(), required=False)
+    exercises = NestedExerciseSerializer(many=True, required=False)
+
     class Meta:
         model = WorkoutPlan
-        fields = "__all__"
+        fields = [
+            "id",
+            "trainer",
+            "trainer_name",
+            "member",
+            "member_name",
+            "title",
+            "description",
+            "created_at",
+            "updated_at",
+            "exercises",
+        ]
+        read_only_fields = ["created_at", "updated_at"]
+
+    @transaction.atomic
+    def create(self, validated_data):
+        exercises_data = validated_data.pop("exercises", [])
+        plan = super().create(validated_data)
+        if exercises_data:
+            Exercise.objects.bulk_create([
+                Exercise(workout=plan, **exercise)
+                for exercise in exercises_data
+            ])
+        return plan
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        exercises_data = validated_data.pop("exercises", None)
+        plan = super().update(instance, validated_data)
+        if exercises_data is not None:
+            plan.exercises.all().delete()
+            if exercises_data:
+                Exercise.objects.bulk_create([
+                    Exercise(workout=plan, **exercise)
+                    for exercise in exercises_data
+                ])
+        return plan
 
 
 class AttendanceSerializer(serializers.ModelSerializer):
+    member_name = serializers.CharField(source="member.user.username", read_only=True)
+
     class Meta:
         model = Attendance
-        fields = "__all__"
+        fields = [
+            "id",
+            "member",
+            "member_name",
+            "date",
+            "check_in",
+            "check_out",
+            "status",
+        ]
         read_only_fields = ["date"]
+
+    def validate(self, attrs):
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        is_member = bool(user and user.is_authenticated and user.role == "member")
+
+        if self.instance is not None:
+            if is_member:
+                if "member" in attrs and attrs["member"] != self.instance.member:
+                    raise serializers.ValidationError(
+                        {"member": "Members cannot reassign attendance records."}
+                    )
+                if "check_in" in attrs and attrs["check_in"] != self.instance.check_in:
+                    raise serializers.ValidationError(
+                        {"check_in": "Members cannot edit their check-in time."}
+                    )
+                if "status" in attrs and attrs["status"] != self.instance.status:
+                    raise serializers.ValidationError(
+                        {"status": "Members cannot alter attendance status after recording."}
+                    )
+
+            check_in = attrs.get("check_in", self.instance.check_in)
+            check_out = attrs.get("check_out", self.instance.check_out)
+            if check_out is not None and check_in is not None and check_out <= check_in:
+                raise serializers.ValidationError(
+                    {"check_out": "Check-out time must be later than check-in time."}
+                )
+            return attrs
+
+        member = attrs["member"]
+        if not member.is_active:
+            raise serializers.ValidationError({"member": "Inactive members cannot mark attendance."})
+
+        status_value = attrs.get("status", "present")
+        if status_value == "present" and get_active_enrollment(member) is None:
+            raise serializers.ValidationError(
+                {"member": "An active membership is required to check in."}
+            )
+
+        check_in = attrs.get("check_in")
+        check_out = attrs.get("check_out")
+        if check_out is not None and check_in is not None and check_out <= check_in:
+            raise serializers.ValidationError(
+                {"check_out": "Check-out time must be later than check-in time."}
+            )
+        return attrs
 
 
 class DietMealSerializer(serializers.ModelSerializer):
     class Meta:
         model = DietMeal
         fields = ["id", "meal_type", "food", "quantity", "notes"]
+        read_only_fields = ["id"]
 
 
 class DietPlanSerializer(serializers.ModelSerializer):
-    meals = DietMealSerializer(many=True, read_only=True)
+    meals = DietMealSerializer(many=True, required=False)
+    member_name = serializers.CharField(source="member.user.username", read_only=True)
 
     class Meta:
         model = DietPlan
         fields = [
             "id",
             "member",
+            "member_name",
             "name",
             "goal",
             "description",
@@ -149,4 +681,53 @@ class DietPlanSerializer(serializers.ModelSerializer):
             "updated_at",
             "meals",
         ]
-        read_only_fields = ["created_at", "updated_at", "meals"]
+        read_only_fields = ["created_at", "updated_at"]
+
+    @transaction.atomic
+    def create(self, validated_data):
+        meals_data = validated_data.pop("meals", [])
+        plan = super().create(validated_data)
+        if meals_data:
+            DietMeal.objects.bulk_create([
+                DietMeal(diet_plan=plan, **meal)
+                for meal in meals_data
+            ])
+        return plan
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        meals_data = validated_data.pop("meals", None)
+        plan = super().update(instance, validated_data)
+        if meals_data is not None:
+            plan.meals.all().delete()
+            if meals_data:
+                DietMeal.objects.bulk_create([
+                    DietMeal(diet_plan=plan, **meal)
+                    for meal in meals_data
+                ])
+        return plan
+
+
+class ProgressLogSerializer(serializers.ModelSerializer):
+    member_name = serializers.CharField(source="member.user.username", read_only=True)
+
+    class Meta:
+        model = ProgressLog
+        fields = [
+            "id",
+            "member",
+            "member_name",
+            "recorded_at",
+            "weight",
+            "height",
+            "bmi",
+            "body_fat_pct",
+            "chest_cm",
+            "waist_cm",
+            "hips_cm",
+            "arms_cm",
+            "notes",
+            "recorded_by",
+            "created_at",
+        ]
+        read_only_fields = ["bmi", "recorded_by", "created_at"]

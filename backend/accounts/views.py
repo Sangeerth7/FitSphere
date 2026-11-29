@@ -1,79 +1,298 @@
-from rest_framework import generics, viewsets
-from rest_framework.views import APIView
-from rest_framework.response import Response
-from rest_framework.permissions import BasePermission, IsAuthenticated
-from rest_framework_simplejwt.tokens import RefreshToken
+from datetime import timedelta
+from decimal import Decimal
+
+from dateutil.relativedelta import relativedelta
+from django.conf import settings
+from django.contrib.auth.tokens import default_token_generator
+from django.core.exceptions import ObjectDoesNotExist
+from django.core.mail import send_mail
+from django.utils import timezone
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_encode
 from django_filters.rest_framework import DjangoFilterBackend
-from rest_framework import filters
-from .services.ai_recommender import (
-    recommend_diet_with_ai,
-    recommend_workout_with_ai,
-)
+from rest_framework import filters, generics, status, viewsets
+from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.permissions import AllowAny, BasePermission, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import (
-    User,
-    Member,
-    Trainer,
-    MembershipPlan,
-    MembershipEnrollment,
-    Payment,
-    Exercise,
-    WorkoutPlan,
     Attendance,
     DietPlan,
-    DietMeal
+    Exercise,
+    Member,
+    MembershipEnrollment,
+    MembershipPlan,
+    Payment,
+    ProgressLog,
+    Trainer,
+    User,
+    WorkoutPlan,
 )
+from .permissions import IsAdmin, IsAdminOrTrainer
 from .serializers import (
-    RegisterSerializer,
-    LoginSerializer,
-    MemberSerializer,
-    TrainerSerializer,
-    MembershipPlanSerializer,
-    MembershipEnrollmentSerializer,
-    PaymentSerializer,
-    ExerciseSerializer,
-    WorkoutPlanSerializer,
     AttendanceSerializer,
     DietPlanSerializer,
+    ExerciseSerializer,
+    LoginSerializer,
+    MemberSerializer,
+    MembershipEnrollmentSerializer,
+    MembershipPlanSerializer,
+    PasswordChangeSerializer,
+    PasswordResetConfirmSerializer,
+    PasswordResetRequestSerializer,
+    PaymentSerializer,
+    ProgressLogSerializer,
+    RegisterSerializer,
+    TrainerSerializer,
+    WorkoutPlanSerializer,
+    record_progress_snapshot,
 )
-from .permissions import (
-    IsAdmin,
-    IsTrainer,
-    IsMember,
-)
+from .services.ai_recommender import recommend_diet_with_ai, recommend_workout_with_ai
+from .services.membership import sync_expired_enrollments
+
+
+def _related(user, name):
+    try:
+        return getattr(user, name)
+    except ObjectDoesNotExist:
+        return None
+
+
+def _trainer_owns_member(user, member):
+    if user.role == "admin":
+        return True
+    if user.role == "trainer":
+        trainer = _related(user, "trainer_profile")
+        return bool(trainer and member.assigned_trainer_id == trainer.id)
+    return False
+
 
 class RegisterView(generics.CreateAPIView):
     queryset = User.objects.all()
     serializer_class = RegisterSerializer
+    permission_classes = [AllowAny]
 
 
 class LoginView(APIView):
-    permission_classes = []
+    permission_classes = [AllowAny]
 
     def post(self, request):
         serializer = LoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
         user = serializer.validated_data["user"]
-
         refresh = RefreshToken.for_user(user)
+        member = _related(user, "member_profile")
+        if member is not None:
+            sync_expired_enrollments(member=member)
+        trainer = _related(user, "trainer_profile")
 
         return Response({
             "refresh": str(refresh),
             "access": str(refresh.access_token),
             "role": user.role,
             "username": user.username,
+            "user_id": user.id,
+            "member_id": member.id if member else None,
+            "trainer_id": trainer.id if trainer else None,
         })
-    
+
+
+class ChangePasswordView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = PasswordChangeSerializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        user = request.user
+        user.set_password(serializer.validated_data["new_password"])
+        user.save(update_fields=["password"])
+        return Response({"message": "Password changed successfully."})
+
+
+class PasswordResetRequestView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = PasswordResetRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        email = (serializer.validated_data.get("email") or "").strip()
+        username = (serializer.validated_data.get("username") or "").strip()
+
+        user = None
+        if username:
+            user = User.objects.filter(username=username, is_active=True).first()
+        elif email:
+            user = User.objects.filter(email=email, is_active=True).first()
+
+        if user and user.email:
+            uid = urlsafe_base64_encode(force_bytes(user.pk))
+            token = default_token_generator.make_token(user)
+            send_mail(
+                subject="FitSphere Password Reset",
+                message=f"Use uid={uid} and token={token} to reset your FitSphere password.",
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=[user.email],
+                fail_silently=True,
+            )
+
+        return Response({
+            "message": "If a matching active account exists, password reset instructions have been sent."
+        })
+
+
+class PasswordResetConfirmView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = PasswordResetConfirmSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.validated_data["user"]
+        user.set_password(serializer.validated_data["new_password"])
+        user.save(update_fields=["password"])
+        return Response({"message": "Password has been reset successfully."})
+
+
+class MeView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return Response(self._payload(request))
+
+    def patch(self, request):
+        user = request.user
+        data = request.data
+
+        for field in ("email", "phone", "first_name", "last_name"):
+            if field in data:
+                setattr(user, field, data.get(field) or "")
+        user.save()
+
+        if user.role == "member":
+            member = _related(user, "member_profile")
+            if member is None:
+                raise PermissionDenied("This account has no member profile yet.")
+            prev_weight = member.weight
+            prev_height = member.height
+            for field in (
+                "phone",
+                "age",
+                "gender",
+                "height",
+                "weight",
+                "address",
+                "goal",
+                "activity_level",
+                "fitness_level",
+                "diet_preference",
+                "dietary_restrictions",
+            ):
+                if field in data:
+                    setattr(member, field, data.get(field) or None)
+            member.save()
+            if member.weight is not None and (member.weight != prev_weight or member.height != prev_height):
+                record_progress_snapshot(member, recorded_by=user)
+
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            if trainer is None:
+                raise PermissionDenied("This account has no trainer profile yet.")
+            for field in ("specialization", "qualification", "experience", "availability"):
+                if field in data:
+                    setattr(trainer, field, data.get(field))
+            trainer.save()
+
+        return Response(self._payload(request))
+
+    def _payload(self, request):
+        user = request.user
+        member = _related(user, "member_profile")
+        trainer = _related(user, "trainer_profile")
+        if member is not None:
+            sync_expired_enrollments(member=member)
+        return {
+            "id": user.id,
+            "username": user.username,
+            "email": user.email,
+            "first_name": user.first_name,
+            "last_name": user.last_name,
+            "phone": user.phone,
+            "role": user.role,
+            "member": MemberSerializer(member, context={"request": request}).data if member else None,
+            "trainer": TrainerSerializer(trainer, context={"request": request}).data if trainer else None,
+        }
+
 
 class MemberViewSet(viewsets.ModelViewSet):
-    queryset = Member.objects.all()
     serializer_class = MemberSerializer
+    queryset = Member.objects.select_related("user", "assigned_trainer__user").order_by("id")
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ["user__username", "phone", "goal"]
+    ordering_fields = ["age", "weight", "join_date"]
+    filterset_fields = ["gender", "goal", "assigned_trainer", "is_active"]
+
+    def get_permissions(self):
+        if self.request.method in ("GET", "HEAD", "OPTIONS", "PUT", "PATCH"):
+            return [IsAuthenticated()]
+        return [IsAdmin()]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        user = self.request.user
+        include_inactive = self.request.query_params.get("include_inactive") == "true"
+
+        if user.role == "member":
+            return queryset.filter(user=user, is_active=True)
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            if trainer is None:
+                return queryset.none()
+            return queryset.filter(assigned_trainer=trainer, is_active=True)
+        if not include_inactive and self.action == "list":
+            return queryset.filter(is_active=True)
+        return queryset
+
+    def perform_update(self, serializer):
+        user = self.request.user
+        instance = serializer.instance
+        if user.role == "admin":
+            serializer.save(user=instance.user)
+            return
+        if user.role == "member" and instance.user_id == user.id:
+            serializer.save(user=instance.user, assigned_trainer=instance.assigned_trainer)
+            return
+        raise PermissionDenied("You can only update your own member profile.")
+
+    def perform_destroy(self, instance):
+        if self.request.user.role != "admin":
+            raise PermissionDenied("Only an admin can remove members.")
+        instance.is_active = False
+        instance.save(update_fields=["is_active"])
+        if instance.user.is_active:
+            instance.user.is_active = False
+            instance.user.save(update_fields=["is_active"])
+
+    @action(detail=True, methods=["post"], url_path="assign-trainer", permission_classes=[IsAdmin])
+    def assign_trainer(self, request, pk=None):
+        member = self.get_object()
+        trainer_id = request.data.get("trainer_id")
+        if trainer_id in (None, ""):
+            member.assigned_trainer = None
+        else:
+            try:
+                member.assigned_trainer = Trainer.objects.get(id=trainer_id)
+            except Trainer.DoesNotExist:
+                raise ValidationError({"trainer_id": "Trainer not found."})
+        member.save(update_fields=["assigned_trainer"])
+        return Response(self.get_serializer(member).data)
+
 
 class TrainerListCreateView(generics.ListCreateAPIView):
-    queryset = Trainer.objects.order_by("id")
+    queryset = Trainer.objects.select_related("user").order_by("id")
     serializer_class = TrainerSerializer
-    permission_classes = [IsAuthenticated]
 
     def get_permissions(self):
         if self.request.method == "POST":
@@ -82,70 +301,331 @@ class TrainerListCreateView(generics.ListCreateAPIView):
 
 
 class TrainerDetailView(generics.RetrieveUpdateDestroyAPIView):
-    queryset = Trainer.objects.all()
+    queryset = Trainer.objects.select_related("user")
     serializer_class = TrainerSerializer
-    permission_classes = [IsAuthenticated]
 
     def get_permissions(self):
-        if self.request.method in {"PUT", "PATCH", "DELETE"}:
+        if self.request.method == "DELETE":
             return [IsAdmin()]
         return [IsAuthenticated()]
+
+    def perform_update(self, serializer):
+        user = self.request.user
+        instance = serializer.instance
+        if user.role == "admin":
+            serializer.save()
+            return
+        if user.role == "trainer" and instance.user_id == user.id:
+            serializer.save(salary=instance.salary, user=instance.user)
+            return
+        raise PermissionDenied("You can only update your own trainer profile.")
+
 
 class MembershipPlanViewSet(viewsets.ModelViewSet):
     queryset = MembershipPlan.objects.order_by("id")
     serializer_class = MembershipPlanSerializer
-    permission_classes = [IsAdmin]
+
+    def get_permissions(self):
+        if self.request.method in ("GET", "HEAD", "OPTIONS"):
+            return [IsAuthenticated()]
+        return [IsAdmin()]
+
 
 class MembershipEnrollmentViewSet(viewsets.ModelViewSet):
-    queryset = MembershipEnrollment.objects.select_related("member", "plan").order_by("-created_at")
     serializer_class = MembershipEnrollmentSerializer
     permission_classes = [IsAuthenticated]
 
+    def get_queryset(self):
+        sync_expired_enrollments()
+        queryset = MembershipEnrollment.objects.select_related(
+            "member__user", "plan"
+        ).prefetch_related("payments").order_by("-created_at")
+        user = self.request.user
+        if user.role == "member":
+            return queryset.filter(member__user=user)
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            return queryset.filter(member__assigned_trainer=trainer) if trainer else queryset.none()
+        return queryset
+
+    def perform_create(self, serializer):
+        self._guard_member(serializer.validated_data["member"])
+        serializer.save()
+
+    def perform_update(self, serializer):
+        if self.request.user.role != "admin":
+            raise PermissionDenied("Only an admin can change enrollment records.")
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        if self.request.user.role != "admin":
+            raise PermissionDenied("Only an admin can delete an enrollment.")
+        instance.delete()
+
+    @action(detail=True, methods=["post"], url_path="renew")
+    def renew(self, request, pk=None):
+        existing = self.get_object()
+        self._guard_member(existing.member)
+        sync_expired_enrollments(member=existing.member)
+        existing.refresh_from_db()
+
+        plan_id = request.data.get("plan")
+        if plan_id:
+            try:
+                plan = MembershipPlan.objects.get(id=plan_id, active=True)
+            except MembershipPlan.DoesNotExist:
+                raise ValidationError({"plan": "Selected membership plan does not exist or is inactive."})
+        else:
+            plan = existing.plan
+
+        today = timezone.localdate()
+        start_date = max(today, existing.end_date + timedelta(days=1))
+        end_date = start_date + relativedelta(months=plan.duration_months)
+
+        if MembershipEnrollment.objects.filter(
+            member=existing.member,
+            status__in=["active", "pending_payment"],
+            start_date__lte=end_date,
+            end_date__gte=start_date,
+        ).exists():
+            raise ValidationError("A renewal or upcoming enrollment already exists for this period.")
+
+        is_admin = request.user.role == "admin"
+        requested_status = request.data.get("status") if is_admin else "pending_payment"
+        if requested_status not in {"pending_payment", "active"}:
+            requested_status = "pending_payment"
+
+        renewal = MembershipEnrollment.objects.create(
+            member=existing.member,
+            plan=plan,
+            start_date=start_date,
+            end_date=end_date,
+            renewed_from=existing,
+            status=requested_status,
+        )
+        return Response(
+            self.get_serializer(renewal).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    def _guard_member(self, member):
+        user = self.request.user
+        if user.role == "member":
+            profile = _related(user, "member_profile")
+            if profile is None or member.id != profile.id:
+                raise PermissionDenied("You can only enroll your own member profile.")
+        elif user.role == "trainer":
+            raise PermissionDenied("Trainers cannot create or renew member enrollments.")
+
+
 class PaymentViewSet(viewsets.ModelViewSet):
-    queryset = Payment.objects.select_related("enrollment__member", "enrollment__plan").order_by("-created_at")
     serializer_class = PaymentSerializer
     permission_classes = [IsAuthenticated]
 
+    def get_queryset(self):
+        queryset = Payment.objects.select_related(
+            "enrollment__member__user", "enrollment__plan"
+        ).order_by("-created_at")
+        if self.request.user.role == "member":
+            return queryset.filter(enrollment__member__user=self.request.user)
+        if self.request.user.role == "trainer":
+            return queryset.none()
+        return queryset
+
+    def perform_create(self, serializer):
+        enrollment = serializer.validated_data["enrollment"]
+        user = self.request.user
+        if user.role == "trainer":
+            raise PermissionDenied("Trainers cannot record payments.")
+        if user.role == "member":
+            profile = _related(user, "member_profile")
+            if profile is None or enrollment.member_id != profile.id:
+                raise PermissionDenied("You can only pay for your own enrollment.")
+        serializer.save()
+
+    def perform_update(self, serializer):
+        if self.request.user.role != "admin":
+            raise PermissionDenied("Only an admin can edit payments.")
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        if self.request.user.role != "admin":
+            raise PermissionDenied("Only an admin can delete payments.")
+        instance.delete()
+
+    @action(detail=True, methods=["post"], url_path="mark-paid", permission_classes=[IsAdmin])
+    def mark_paid(self, request, pk=None):
+        payment = self.get_object()
+        if payment.status == "paid":
+            return Response(self.get_serializer(payment).data)
+        payment.status = "paid"
+        if request.data.get("transaction_id"):
+            payment.transaction_id = str(request.data["transaction_id"]).strip()
+        if request.data.get("notes"):
+            payment.notes = str(request.data["notes"]).strip()
+        payment.save()
+        return Response(self.get_serializer(payment).data)
+
+    @action(detail=True, methods=["get"], url_path="receipt")
+    def receipt(self, request, pk=None):
+        payment = self.get_object()
+        enrollment = payment.enrollment
+        return Response({
+            "receipt_number": payment.receipt_number,
+            "transaction_id": payment.transaction_id,
+            "status": payment.status,
+            "member": enrollment.member.user.username,
+            "plan": enrollment.plan.name,
+            "plan_tier": enrollment.plan.tier,
+            "payment_method": payment.payment_method,
+            "payment_date": payment.payment_date,
+            "paid_at": payment.paid_at,
+            "subtotal_amount": enrollment.subtotal_amount,
+            "discount_amount": enrollment.discount_amount,
+            "gst_rate": enrollment.gst_rate,
+            "gst_amount": enrollment.gst_amount,
+            "total_amount": enrollment.total_amount,
+            "amount_paid": payment.amount,
+            "enrollment_paid_amount": enrollment.paid_amount,
+            "due_remaining": enrollment.due_amount,
+        })
+
+
 class ExerciseViewSet(viewsets.ModelViewSet):
-    queryset = Exercise.objects.all()
     serializer_class = ExerciseSerializer
 
+    def get_permissions(self):
+        if self.request.method in ("GET", "HEAD", "OPTIONS"):
+            return [IsAuthenticated()]
+        return [IsAdminOrTrainer()]
+
+    def get_queryset(self):
+        queryset = Exercise.objects.select_related(
+            "workout__trainer__user", "workout__member__user"
+        ).order_by("id")
+        user = self.request.user
+        if user.role == "member":
+            return queryset.filter(workout__member__user=user)
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            return queryset.filter(workout__trainer=trainer) if trainer else queryset.none()
+        return queryset
+
+    def _guard_workout_owner(self, workout):
+        user = self.request.user
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            if trainer is None or workout.trainer_id != trainer.id:
+                raise PermissionDenied("You can only modify exercises on your own workout plans.")
+
+    def perform_create(self, serializer):
+        self._guard_workout_owner(serializer.validated_data["workout"])
+        serializer.save()
+
+    def perform_update(self, serializer):
+        self._guard_workout_owner(serializer.instance.workout)
+        if "workout" in serializer.validated_data:
+            self._guard_workout_owner(serializer.validated_data["workout"])
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        self._guard_workout_owner(instance.workout)
+        instance.delete()
+
+
 class WorkoutPlanViewSet(viewsets.ModelViewSet):
-    queryset = WorkoutPlan.objects.all()
     serializer_class = WorkoutPlanSerializer
 
+    def get_permissions(self):
+        if self.request.method in ("GET", "HEAD", "OPTIONS"):
+            return [IsAuthenticated()]
+        return [IsAdminOrTrainer()]
+
+    def get_queryset(self):
+        queryset = WorkoutPlan.objects.select_related(
+            "member__user", "trainer__user"
+        ).prefetch_related("exercises").order_by("-created_at")
+        user = self.request.user
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            return queryset.filter(trainer=trainer) if trainer else queryset.none()
+        if user.role == "member":
+            return queryset.filter(member__user=user)
+        return queryset
+
+    def perform_create(self, serializer):
+        user = self.request.user
+        member = serializer.validated_data["member"]
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            if trainer is None:
+                raise PermissionDenied("This account has no trainer profile yet.")
+            if member.assigned_trainer_id != trainer.id:
+                raise PermissionDenied("You can only create workout plans for your assigned members.")
+            serializer.save(trainer=trainer)
+            return
+        serializer.save()
+
+    def perform_update(self, serializer):
+        user = self.request.user
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            if trainer is None or serializer.instance.trainer_id != trainer.id:
+                raise PermissionDenied("You can only update your own workout plans.")
+            member = serializer.validated_data.get("member", serializer.instance.member)
+            if member.assigned_trainer_id != trainer.id:
+                raise PermissionDenied("You can only assign workouts to your assigned members.")
+            serializer.save(trainer=trainer)
+            return
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        user = self.request.user
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            if trainer is None or instance.trainer_id != trainer.id:
+                raise PermissionDenied("You can only delete your own workout plans.")
+        instance.delete()
+
+
 class AttendanceViewSet(viewsets.ModelViewSet):
-    queryset = Attendance.objects.select_related("member").order_by("-date", "-id")
     serializer_class = AttendanceSerializer
     permission_classes = [IsAuthenticated]
 
+    def get_queryset(self):
+        queryset = Attendance.objects.select_related("member__user").order_by("-date", "-id")
+        user = self.request.user
+        if user.role == "member":
+            return queryset.filter(member__user=user)
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            return queryset.filter(member__assigned_trainer=trainer) if trainer else queryset.none()
+        return queryset
 
-class MemberViewSet(viewsets.ModelViewSet):
-    queryset = Member.objects.all()
-    serializer_class = MemberSerializer
+    def perform_create(self, serializer):
+        member = serializer.validated_data["member"]
+        user = self.request.user
+        if user.role == "member":
+            profile = _related(user, "member_profile")
+            if profile is None or member.id != profile.id:
+                raise PermissionDenied("You can only mark your own attendance.")
+        elif user.role == "trainer" and not _trainer_owns_member(user, member):
+            raise PermissionDenied("You can only mark attendance for your assigned members.")
+        serializer.save()
 
-    filter_backends = [
-        DjangoFilterBackend,
-        filters.SearchFilter,
-        filters.OrderingFilter,
-    ]
+    def perform_update(self, serializer):
+        user = self.request.user
+        if user.role == "member" and serializer.instance.member.user_id != user.id:
+            raise PermissionDenied("You can only update your own attendance.")
+        if user.role == "trainer" and not _trainer_owns_member(user, serializer.instance.member):
+            raise PermissionDenied("You can only update attendance for your assigned members.")
+        serializer.save()
 
-    search_fields = [
-        "user__username",
-        "phone",
-        "goal",
-    ]
+    def perform_destroy(self, instance):
+        if self.request.user.role != "admin":
+            raise PermissionDenied("Only an admin can delete attendance records.")
+        instance.delete()
 
-    ordering_fields = [
-        "age",
-        "weight",
-        "join_date",
-    ]
-
-    filterset_fields = [
-        "gender",
-        "goal",
-    ]
 
 class DietPlanPermission(BasePermission):
     def has_permission(self, request, view):
@@ -155,29 +635,147 @@ class DietPlanPermission(BasePermission):
             return True
         return request.user.role in {"admin", "trainer"}
 
+
 class DietPlanViewSet(viewsets.ModelViewSet):
-    queryset = DietPlan.objects.select_related("member").prefetch_related("meals").order_by("-created_at")
     serializer_class = DietPlanSerializer
     permission_classes = [DietPlanPermission]
 
+    def get_queryset(self):
+        queryset = DietPlan.objects.select_related("member__user").prefetch_related("meals").order_by("-created_at")
+        user = self.request.user
+        if user.role == "member":
+            return queryset.filter(member__user=user)
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            return queryset.filter(member__assigned_trainer=trainer) if trainer else queryset.none()
+        return queryset
+
+    def perform_create(self, serializer):
+        if self.request.user.role == "trainer" and not _trainer_owns_member(
+            self.request.user, serializer.validated_data["member"]
+        ):
+            raise PermissionDenied("You can only create diet plans for your assigned members.")
+        serializer.save()
+
+    def perform_update(self, serializer):
+        member = serializer.validated_data.get("member", serializer.instance.member)
+        if self.request.user.role == "trainer" and not _trainer_owns_member(self.request.user, member):
+            raise PermissionDenied("You can only update diet plans for your assigned members.")
+        serializer.save()
+
+
+class ProgressLogViewSet(viewsets.ModelViewSet):
+    serializer_class = ProgressLogSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        queryset = ProgressLog.objects.select_related("member__user").order_by("recorded_at", "id")
+        user = self.request.user
+        if user.role == "member":
+            return queryset.filter(member__user=user)
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            return queryset.filter(member__assigned_trainer=trainer) if trainer else queryset.none()
+        member_id = self.request.query_params.get("member")
+        if member_id:
+            queryset = queryset.filter(member_id=member_id)
+        return queryset
+
+    def perform_create(self, serializer):
+        user = self.request.user
+        member = serializer.validated_data["member"]
+        if user.role == "member":
+            profile = _related(user, "member_profile")
+            if profile is None or member.id != profile.id:
+                raise PermissionDenied("You can only log your own progress.")
+        elif user.role == "trainer" and not _trainer_owns_member(user, member):
+            raise PermissionDenied("You can only log progress for your assigned members.")
+
+        log = serializer.save(recorded_by=user)
+        latest = member.progress_logs.order_by("-recorded_at", "-id").first()
+        if latest and latest.id == log.id:
+            update_fields = ["weight"]
+            member.weight = log.weight
+            if log.height is not None:
+                member.height = log.height
+                update_fields.append("height")
+            member.save(update_fields=update_fields)
+
+    def perform_update(self, serializer):
+        user = self.request.user
+        member = serializer.instance.member
+        if user.role == "member" and member.user_id != user.id:
+            raise PermissionDenied("You can only edit your own progress logs.")
+        if user.role == "trainer" and not _trainer_owns_member(user, member):
+            raise PermissionDenied("You can only edit progress logs for your assigned members.")
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        user = self.request.user
+        if user.role == "member" and instance.member.user_id != user.id:
+            raise PermissionDenied("You can only delete your own progress logs.")
+        if user.role == "trainer" and not _trainer_owns_member(user, instance.member):
+            raise PermissionDenied("You can only delete progress logs for your assigned members.")
+        instance.delete()
+
+    @action(detail=False, methods=["get"], url_path="summary")
+    def summary(self, request):
+        logs = list(self.get_queryset())
+        if not logs:
+            return Response({
+                "count": 0,
+                "latest": None,
+                "starting_weight": None,
+                "current_weight": None,
+                "weight_change": None,
+                "series": [],
+            })
+
+        first_log = logs[0]
+        latest_log = logs[-1]
+        weight_change = (latest_log.weight - first_log.weight).quantize(Decimal("0.01"))
+        return Response({
+            "count": len(logs),
+            "latest": self.get_serializer(latest_log).data,
+            "starting_weight": str(first_log.weight),
+            "current_weight": str(latest_log.weight),
+            "weight_change": str(weight_change),
+            "series": self.get_serializer(logs, many=True).data,
+        })
+
 
 class GenerateDietPlanView(APIView):
+    permission_classes = [IsAuthenticated]
+
     def post(self, request, member_id):
         try:
-            member = Member.objects.get(id=member_id)
+            member = Member.objects.select_related("user").get(id=member_id, is_active=True)
         except Member.DoesNotExist:
-            return Response(
-                {"error": "Member not found"},
-                status=404
-            )
+            return Response({"error": "Member not found"}, status=404)
+
+        if request.user.role == "member":
+            profile = _related(request.user, "member_profile")
+            if profile is None or profile.id != member.id:
+                return Response(
+                    {"error": "You can only generate a diet plan for your own profile."},
+                    status=403,
+                )
+        elif request.user.role == "trainer":
+            if not _trainer_owns_member(request.user, member):
+                return Response(
+                    {"error": "You can only generate diet plans for your assigned members."},
+                    status=403,
+                )
+        elif request.user.role != "admin":
+            return Response({"error": "You cannot generate diet plans."}, status=403)
+
+        mode = (request.data.get("mode") or "auto").strip().lower()
+        use_ai = False if mode == "rule_based" else None
 
         try:
-            diet_plan, source = recommend_diet_with_ai(member)
+            diet_plan, source = recommend_diet_with_ai(member, use_ai=use_ai)
         except ValueError as error:
-            return Response(
-                {"error": str(error)},
-                status=400,
-            )
+            return Response({"error": str(error)}, status=400)
 
         return Response({
             "message": "Diet plan generated successfully",
@@ -186,25 +784,37 @@ class GenerateDietPlanView(APIView):
             "plan_name": diet_plan.name,
             "goal": diet_plan.goal,
             "source": source,
+            "plan": DietPlanSerializer(diet_plan).data,
         })
 
+
 class GenerateWorkoutPlanView(APIView):
+    permission_classes = [IsAdminOrTrainer]
+
     def post(self, request, member_id):
         try:
-            member = Member.objects.get(id=member_id)
+            member = Member.objects.select_related("user").get(id=member_id, is_active=True)
         except Member.DoesNotExist:
-            return Response(
-                {"error": "Member not found"},
-                status=404,
-            )
+            return Response({"error": "Member not found"}, status=404)
+
+        trainer = None
+        if request.user.role == "trainer":
+            trainer = _related(request.user, "trainer_profile")
+            if trainer is None:
+                return Response({"error": "Trainer profile not found"}, status=400)
+            if member.assigned_trainer_id != trainer.id:
+                return Response(
+                    {"error": "You can only generate workout plans for your assigned members."},
+                    status=403,
+                )
+
+        mode = (request.data.get("mode") or "auto").strip().lower()
+        use_ai = False if mode == "rule_based" else None
 
         try:
-            workout_plan, source = recommend_workout_with_ai(member)
+            workout_plan, source = recommend_workout_with_ai(member, trainer=trainer, use_ai=use_ai)
         except ValueError as error:
-            return Response(
-                {"error": str(error)},
-                status=400,
-            )
+            return Response({"error": str(error)}, status=400)
 
         return Response({
             "message": "Workout plan generated successfully",
@@ -213,4 +823,5 @@ class GenerateWorkoutPlanView(APIView):
             "plan_name": workout_plan.title,
             "exercise_count": workout_plan.exercises.count(),
             "source": source,
+            "plan": WorkoutPlanSerializer(workout_plan).data,
         })
