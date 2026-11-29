@@ -1,0 +1,276 @@
+import 'package:flutter/material.dart';
+
+import '../../core/theme.dart';
+import '../../services/api_client.dart';
+import '../../services/auth_storage.dart';
+import '../../utils/formatters.dart';
+import '../../widgets/common.dart';
+import 'member_attendance.dart';
+import 'member_membership.dart';
+import 'member_progress.dart';
+
+class MemberDashboardScreen extends StatefulWidget {
+  const MemberDashboardScreen({
+    super.key,
+    required this.session,
+    required this.onSelectTab,
+  });
+
+  final AuthSession session;
+  final void Function(int index) onSelectTab;
+
+  @override
+  State<MemberDashboardScreen> createState() => _MemberDashboardScreenState();
+}
+
+class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
+  bool _loading = true;
+  String? _error;
+  Map<String, dynamic>? _member;
+  List<Map<String, dynamic>> _enrollments = [];
+  List<Map<String, dynamic>> _attendance = [];
+  List<Map<String, dynamic>> _workouts = [];
+  List<Map<String, dynamic>> _diets = [];
+  Map<String, dynamic>? _progressSummary;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadData();
+  }
+
+  Future<void> _loadData() async {
+    setState(() {
+      _error = null;
+      if (_member == null) _loading = true;
+    });
+    try {
+      final results = await Future.wait([
+        ApiClient.instance.dio.get('me/'),
+        ApiClient.instance.fetchAll('enrollments/'),
+        ApiClient.instance.fetchAll('attendance/'),
+        ApiClient.instance.fetchAll('workouts/'),
+        ApiClient.instance.fetchAll('diet-plans/'),
+        ApiClient.instance.dio.get('progress/summary/'),
+      ]);
+      if (!mounted) return;
+      final meData = (results[0] as dynamic).data as Map<String, dynamic>? ?? {};
+      final progData = (results[5] as dynamic).data as Map<String, dynamic>? ?? {};
+      setState(() {
+        _member = meData['member'] as Map<String, dynamic>?;
+        _enrollments = results[1] as List<Map<String, dynamic>>;
+        _attendance = results[2] as List<Map<String, dynamic>>;
+        _workouts = results[3] as List<Map<String, dynamic>>;
+        _diets = results[4] as List<Map<String, dynamic>>;
+        _progressSummary = progData;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = errorText(e, 'Failed to load dashboard overview.');
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _pushAndRefresh(Widget screen) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => screen),
+    );
+    if (mounted) _loadData();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Map<String, dynamic>? activeEnrollment;
+    for (final e in _enrollments) {
+      if (e['status'] == 'active') {
+        activeEnrollment = e;
+        break;
+      }
+    }
+    activeEnrollment ??= _enrollments.isEmpty ? null : _enrollments.first;
+
+    final presentCount =
+        _attendance.where((a) => a['status'] == 'present').length;
+    final currentWeight =
+        _progressSummary?['current_weight'] ?? _member?['weight'];
+    final todayStr = DateTime.now().toIso8601String().split('T').first;
+    final checkedInToday = _attendance.any(
+      (a) => (a['date'] ?? '').toString().startsWith(todayStr),
+    );
+
+    return RefreshIndicator(
+      onRefresh: _loadData,
+      child: ListView(
+        padding: const EdgeInsets.all(18),
+        children: [
+          SectionHeader(
+            eyebrow: 'MEMBER PORTAL',
+            title: 'Welcome, ${widget.session.username}',
+            subtitle: _member?['assigned_trainer_name'] != null
+                ? 'Trainer: ${_member!['assigned_trainer_name']}'
+                : 'Track your workouts, nutrition, attendance & body metrics',
+            trailing: AppBadge(
+              label: checkedInToday ? 'Checked In Today' : 'Ready to Train',
+              tone: checkedInToday ? BadgeTone.green : BadgeTone.slate,
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 12),
+            StatusBanner(message: _error!, isError: true),
+          ],
+          const SizedBox(height: 16),
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 48),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else ...[
+            GridView.count(
+              crossAxisCount: 2,
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              childAspectRatio: 1.38,
+              children: [
+                StatCard(
+                  icon: Icons.card_membership_outlined,
+                  label: 'Membership',
+                  value: activeEnrollment != null
+                      ? titleCase(activeEnrollment['status']?.toString())
+                      : 'None',
+                  color: AppColors.primaryDark,
+                  bg: AppColors.primaryLight,
+                  onTap: () => _pushAndRefresh(const MemberMembershipScreen()),
+                ),
+                StatCard(
+                  icon: Icons.event_available_outlined,
+                  label: 'Gym Visits',
+                  value: '$presentCount',
+                  color: AppColors.sky,
+                  bg: AppColors.skyBg,
+                  onTap: () => _pushAndRefresh(const MemberAttendanceScreen()),
+                ),
+                StatCard(
+                  icon: Icons.fitness_center_outlined,
+                  label: 'Workout Plans',
+                  value: '${_workouts.length}',
+                  color: AppColors.violet,
+                  bg: AppColors.violetBg,
+                  onTap: () => widget.onSelectTab(1),
+                ),
+                StatCard(
+                  icon: Icons.monitor_weight_outlined,
+                  label: 'Weight',
+                  value: currentWeight != null ? '$currentWeight kg' : '—',
+                  color: AppColors.amber,
+                  bg: AppColors.amberBg,
+                  onTap: () => _pushAndRefresh(const MemberProgressScreen()),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            const Text(
+              'Quick Actions',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: AppColors.text,
+              ),
+            ),
+            const SizedBox(height: 10),
+            _QuickLinkTile(
+              icon: Icons.card_membership_outlined,
+              color: AppColors.primaryDark,
+              bg: AppColors.primaryLight,
+              title: 'Membership, GST Billing & Receipts',
+              subtitle: activeEnrollment != null
+                  ? '${activeEnrollment['plan_name'] ?? 'Plan'} · Due ${formatCurrency(activeEnrollment['due_amount'] ?? 0)}'
+                  : 'Browse Silver, Gold & Platinum plans',
+              onTap: () => _pushAndRefresh(const MemberMembershipScreen()),
+            ),
+            const SizedBox(height: 10),
+            _QuickLinkTile(
+              icon: Icons.how_to_reg_outlined,
+              color: AppColors.sky,
+              bg: AppColors.skyBg,
+              title: "Today's Check-In & Attendance",
+              subtitle: checkedInToday
+                  ? 'Logged today · View history or check out'
+                  : 'Tap to check in for today’s gym session',
+              onTap: () => _pushAndRefresh(const MemberAttendanceScreen()),
+            ),
+            const SizedBox(height: 10),
+            _QuickLinkTile(
+              icon: Icons.show_chart,
+              color: AppColors.amber,
+              bg: AppColors.amberBg,
+              title: 'Body Progress & Weight Chart',
+              subtitle: 'Log measurements, calculate BMI & view trend chart',
+              onTap: () => _pushAndRefresh(const MemberProgressScreen()),
+            ),
+            const SizedBox(height: 10),
+            _QuickLinkTile(
+              icon: Icons.restaurant_menu_outlined,
+              color: AppColors.violet,
+              bg: AppColors.violetBg,
+              title: 'Daily Nutrition & Meal Plan',
+              subtitle: _diets.isNotEmpty
+                  ? '${_diets.first['name']} · ${_diets.first['calories_target'] ?? '—'} kcal'
+                  : 'Open your assigned diet schedule',
+              onTap: () => widget.onSelectTab(2),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _QuickLinkTile extends StatelessWidget {
+  const _QuickLinkTile({
+    required this.icon,
+    required this.color,
+    required this.bg,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color color;
+  final Color bg;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        onTap: onTap,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        leading: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(icon, color: color),
+        ),
+        title: Text(
+          title,
+          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
+        ),
+        subtitle: Text(
+          subtitle,
+          style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+        ),
+        trailing: const Icon(Icons.chevron_right, color: AppColors.textFaint),
+      ),
+    );
+  }
+}
