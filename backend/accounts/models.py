@@ -106,6 +106,7 @@ class Member(models.Model):
     )
 
     is_active = models.BooleanField(default=True)
+    qr_token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
 
     join_date = models.DateField(default=timezone.localdate)
 

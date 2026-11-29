@@ -157,6 +157,7 @@ class MemberSerializer(serializers.ModelSerializer):
         source="assigned_trainer.user.username",
         read_only=True,
     )
+    qr_payload = serializers.SerializerMethodField()
 
     class Meta:
         model = Member
@@ -179,12 +180,17 @@ class MemberSerializer(serializers.ModelSerializer):
             "dietary_restrictions",
             "assigned_trainer",
             "assigned_trainer_name",
+            "qr_token",
+            "qr_payload",
             "is_active",
             "join_date",
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["is_active", "join_date", "created_at", "updated_at"]
+        read_only_fields = ["qr_token", "qr_payload", "is_active", "join_date", "created_at", "updated_at"]
+
+    def get_qr_payload(self, instance):
+        return f"FITSPHERE-MEMBER:{instance.qr_token}"
 
     def to_representation(self, instance):
         data = super().to_representation(instance)

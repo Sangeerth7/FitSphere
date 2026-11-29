@@ -1278,3 +1278,125 @@ class SecurityAndCoreLogicTests(TestCase):
 		)
 		self.assertEqual(login_res.status_code, 200)
 
+
+class QRCheckInTests(TestCase):
+	def setUp(self):
+		User = get_user_model()
+		self.client = APIClient()
+		self.admin_user = User.objects.create_user(
+			username="qr-admin", password="StrongPassword123!", role="admin"
+		)
+		self.trainer_user = User.objects.create_user(
+			username="qr-trainer", password="StrongPassword123!", role="trainer"
+		)
+		self.trainer = Trainer.objects.create(
+			user=self.trainer_user,
+			specialization="Strength",
+			qualification="CSCS",
+			experience=3,
+			salary="30000.00",
+		)
+		self.m1_user = User.objects.create_user(
+			username="qr-member1", password="StrongPassword123!", role="member"
+		)
+		self.m2_user = User.objects.create_user(
+			username="qr-member2", password="StrongPassword123!", role="member"
+		)
+		self.member1 = Member.objects.create(user=self.m1_user)
+		self.member2 = Member.objects.create(user=self.m2_user)
+		self.plan = MembershipPlan.objects.create(
+			name="Gold QR", tier="gold", price="3000.00", duration_months=1, active=True
+		)
+		self.enrollment1 = MembershipEnrollment.objects.create(
+			member=self.member1,
+			plan=self.plan,
+			start_date=timezone.localdate(),
+			end_date=timezone.localdate() + timedelta(days=30),
+			status="active",
+		)
+
+	def test_members_have_unique_qr_and_can_regenerate(self):
+		self.assertNotEqual(self.member1.qr_token, self.member2.qr_token)
+		old_token = self.member1.qr_token
+
+		self.client.force_authenticate(user=self.m1_user)
+		me_res = self.client.get(reverse("me"))
+		self.assertEqual(me_res.data["member"]["qr_payload"], f"FITSPHERE-MEMBER:{old_token}")
+
+		other_res = self.client.post(f"/api/accounts/members/{self.member2.id}/regenerate-qr/")
+		self.assertIn(other_res.status_code, (403, 404))
+
+		regen_res = self.client.post(f"/api/accounts/members/{self.member1.id}/regenerate-qr/")
+		self.assertEqual(regen_res.status_code, 200)
+		self.member1.refresh_from_db()
+		self.assertNotEqual(self.member1.qr_token, old_token)
+
+	def test_shared_kiosk_qr_scan_entry_cooldown_and_exit_flow(self):
+		# Member role cannot operate gym scanner
+		self.client.force_authenticate(user=self.m1_user)
+		blocked = self.client.post(
+			"/api/accounts/attendance/qr-scan/",
+			{"qr_code": f"FITSPHERE-MEMBER:{self.member1.qr_token}"},
+			format="json",
+		)
+		self.assertEqual(blocked.status_code, 403)
+
+		# Inactive membership (member2) is blocked at scanner
+		self.client.force_authenticate(user=self.trainer_user)
+		no_plan = self.client.post(
+			"/api/accounts/attendance/qr-scan/",
+			{"qr_code": str(self.member2.qr_token)},
+			format="json",
+		)
+		self.assertEqual(no_plan.status_code, 400)
+
+		# Entry scan checks member1 in
+		ist = zoneinfo.ZoneInfo("Asia/Kolkata")
+		enter_dt = datetime(2026, 11, 29, 7, 15, 0, tzinfo=ist)
+		with patch("django.utils.timezone.now", return_value=enter_dt.astimezone(zoneinfo.ZoneInfo("UTC"))):
+			entry_res = self.client.post(
+				"/api/accounts/attendance/qr-scan/",
+				{"qr_code": f"FITSPHERE-MEMBER:{self.member1.qr_token}"},
+				format="json",
+			)
+		self.assertEqual(entry_res.status_code, 201)
+		self.assertEqual(entry_res.data["action"], "check_in")
+		self.assertEqual(entry_res.data["attendance"]["status"], "present")
+		self.assertEqual(entry_res.data["attendance"]["check_in"], "07:15:00")
+
+		# Rapid re-scan within 60 seconds returns cooldown instead of instant check-out
+		fast_rescan_dt = datetime(2026, 11, 29, 7, 15, 20, tzinfo=ist)
+		with patch("django.utils.timezone.now", return_value=fast_rescan_dt.astimezone(zoneinfo.ZoneInfo("UTC"))):
+			cool_res = self.client.post(
+				"/api/accounts/attendance/qr-scan/",
+				{"qr_code": f"FITSPHERE-MEMBER:{self.member1.qr_token}"},
+				format="json",
+			)
+		self.assertEqual(cool_res.status_code, 200)
+		self.assertEqual(cool_res.data["action"], "cooldown")
+		att = Attendance.objects.get(member=self.member1, date=enter_dt.date())
+		self.assertIsNone(att.check_out)
+
+		# Exit scan after workout checks member1 out
+		exit_dt = datetime(2026, 11, 29, 8, 45, 0, tzinfo=ist)
+		with patch("django.utils.timezone.now", return_value=exit_dt.astimezone(zoneinfo.ZoneInfo("UTC"))):
+			exit_res = self.client.post(
+				"/api/accounts/attendance/qr-scan/",
+				{"qr_code": f"FITSPHERE-MEMBER:{self.member1.qr_token}"},
+				format="json",
+			)
+		self.assertEqual(exit_res.status_code, 200)
+		self.assertEqual(exit_res.data["action"], "check_out")
+		self.assertEqual(exit_res.data["attendance"]["check_out"], "08:45:00")
+
+		# Scanning a third time same day tells desk session is already complete
+		third_dt = datetime(2026, 11, 29, 9, 0, 0, tzinfo=ist)
+		with patch("django.utils.timezone.now", return_value=third_dt.astimezone(zoneinfo.ZoneInfo("UTC"))):
+			third_res = self.client.post(
+				"/api/accounts/attendance/qr-scan/",
+				{"qr_code": f"FITSPHERE-MEMBER:{self.member1.qr_token}"},
+				format="json",
+			)
+		self.assertEqual(third_res.status_code, 400)
+
+

@@ -1,5 +1,6 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
+import uuid
 
 from dateutil.relativedelta import relativedelta
 from django.conf import settings
@@ -51,7 +52,7 @@ from .serializers import (
     record_progress_snapshot,
 )
 from .services.ai_recommender import recommend_diet_with_ai, recommend_workout_with_ai
-from .services.membership import sync_expired_enrollments
+from .services.membership import get_active_enrollment, sync_expired_enrollments
 
 
 def _related(user, name):
@@ -235,7 +236,7 @@ class MemberViewSet(viewsets.ModelViewSet):
     filterset_fields = ["gender", "goal", "assigned_trainer", "is_active"]
 
     def get_permissions(self):
-        if self.request.method in ("GET", "HEAD", "OPTIONS", "PUT", "PATCH"):
+        if self.request.method in ("GET", "HEAD", "OPTIONS", "PUT", "PATCH") or getattr(self, "action", None) == "regenerate_qr":
             return [IsAuthenticated()]
         return [IsAdmin()]
 
@@ -287,6 +288,15 @@ class MemberViewSet(viewsets.ModelViewSet):
             except Trainer.DoesNotExist:
                 raise ValidationError({"trainer_id": "Trainer not found."})
         member.save(update_fields=["assigned_trainer"])
+        return Response(self.get_serializer(member).data)
+
+    @action(detail=True, methods=["post"], url_path="regenerate-qr", permission_classes=[IsAuthenticated])
+    def regenerate_qr(self, request, pk=None):
+        member = self.get_object()
+        if request.user.role != "admin" and member.user_id != request.user.id:
+            raise PermissionDenied("You can only regenerate your own QR pass.")
+        member.qr_token = uuid.uuid4()
+        member.save(update_fields=["qr_token"])
         return Response(self.get_serializer(member).data)
 
 
@@ -625,6 +635,132 @@ class AttendanceViewSet(viewsets.ModelViewSet):
         if self.request.user.role != "admin":
             raise PermissionDenied("Only an admin can delete attendance records.")
         instance.delete()
+
+    @action(detail=False, methods=["post"], url_path="qr-scan", permission_classes=[IsAdminOrTrainer])
+    def qr_scan(self, request):
+        raw_code = str(
+            request.data.get("qr_code")
+            or request.data.get("qr_token")
+            or request.data.get("token")
+            or ""
+        ).strip()
+        prefix = "FITSPHERE-MEMBER:"
+        if raw_code.upper().startswith(prefix):
+            raw_code = raw_code[len(prefix):].strip()
+
+        try:
+            parsed_uuid = uuid.UUID(raw_code)
+        except (ValueError, AttributeError):
+            raise ValidationError({"qr_code": "Invalid or unrecognized FitSphere member QR code."})
+
+        member = Member.objects.select_related("user").filter(qr_token=parsed_uuid).first()
+        if member is None:
+            return Response(
+                {"detail": "Member QR pass not found. Please refresh or regenerate your QR code."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        if not member.is_active or not member.user.is_active:
+            raise ValidationError({"detail": f"{member.user.username}'s member account is inactive."})
+
+        now_local = timezone.localtime()
+        today = now_local.date()
+        now_time = now_local.time().replace(microsecond=0)
+
+        sync_expired_enrollments(member=member)
+        active_enrollment = get_active_enrollment(member)
+        plan_name = active_enrollment.plan.name if active_enrollment else None
+        plan_tier = active_enrollment.plan.tier if active_enrollment else None
+
+        existing = Attendance.objects.filter(member=member, date=today).first()
+        if existing and existing.status == "present" and existing.check_out is None:
+            check_in_dt = timezone.make_aware(
+                datetime.combine(today, existing.check_in),
+                now_local.tzinfo,
+            )
+            elapsed_seconds = (now_local - check_in_dt).total_seconds()
+            if elapsed_seconds < 60 and not bool(request.data.get("force")):
+                return Response(
+                    {
+                        "action": "cooldown",
+                        "message": (
+                            f"{member.user.username} already checked in at "
+                            f"{existing.check_in.strftime('%I:%M %p')}. Scan again when leaving."
+                        ),
+                        "member_name": member.user.username,
+                        "plan_name": plan_name,
+                        "plan_tier": plan_tier,
+                        "attendance": AttendanceSerializer(existing).data,
+                    },
+                    status=status.HTTP_200_OK,
+                )
+
+            if now_time <= existing.check_in:
+                raise ValidationError(
+                    {"check_out": "Check-out time must be later than check-in time."}
+                )
+            existing.check_out = now_time
+            existing.save(update_fields=["check_out"])
+            return Response(
+                {
+                    "action": "check_out",
+                    "message": (
+                        f"Goodbye, {member.user.username}! Checked out at "
+                        f"{now_time.strftime('%I:%M %p')}."
+                    ),
+                    "member_name": member.user.username,
+                    "plan_name": plan_name,
+                    "plan_tier": plan_tier,
+                    "attendance": AttendanceSerializer(existing).data,
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        if existing and existing.status == "present" and existing.check_out is not None:
+            raise ValidationError(
+                {
+                    "detail": (
+                        f"{member.user.username} already checked in "
+                        f"({existing.check_in.strftime('%I:%M %p')}) and out "
+                        f"({existing.check_out.strftime('%I:%M %p')}) today."
+                    )
+                }
+            )
+
+        if active_enrollment is None:
+            raise ValidationError(
+                {"detail": f"{member.user.username} does not have an active membership to check in."}
+            )
+
+        if existing:
+            existing.status = "present"
+            existing.check_in = now_time
+            existing.check_out = None
+            existing.save(update_fields=["status", "check_in", "check_out"])
+            record = existing
+            http_status = status.HTTP_200_OK
+        else:
+            record = Attendance.objects.create(
+                member=member,
+                date=today,
+                check_in=now_time,
+                status="present",
+            )
+            http_status = status.HTTP_201_CREATED
+
+        return Response(
+            {
+                "action": "check_in",
+                "message": (
+                    f"Welcome, {member.user.username}! Checked in at "
+                    f"{now_time.strftime('%I:%M %p')}."
+                ),
+                "member_name": member.user.username,
+                "plan_name": plan_name,
+                "plan_tier": plan_tier,
+                "attendance": AttendanceSerializer(record).data,
+            },
+            status=http_status,
+        )
 
 
 class DietPlanPermission(BasePermission):
