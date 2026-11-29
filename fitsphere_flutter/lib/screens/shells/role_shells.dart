@@ -2,7 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
 import '../../services/auth_storage.dart';
-import '../../widgets/common.dart';
+import '../admin/admin_dashboard.dart';
+import '../admin/admin_enrollments.dart';
+import '../admin/admin_members.dart';
+import '../admin/admin_more.dart';
+import '../admin/admin_payments.dart';
 import '../member/member_dashboard.dart';
 import '../member/member_diet.dart';
 import '../member/member_profile.dart';
@@ -84,6 +88,7 @@ class _MemberShellState extends State<MemberShell> {
 
 class TrainerShell extends StatefulWidget {
   const TrainerShell({super.key, required this.session, required this.onLogout});
+
   final AuthSession session;
   final Future<void> Function() onLogout;
 
@@ -169,46 +174,73 @@ class _TrainerShellState extends State<TrainerShell> {
   }
 }
 
-class AdminShell extends StatelessWidget {
+class AdminShell extends StatefulWidget {
   const AdminShell({super.key, required this.session, required this.onLogout});
+
   final AuthSession session;
   final Future<void> Function() onLogout;
 
   @override
-  Widget build(BuildContext context) {
-    return _PlaceholderShell(roleLabel: 'Admin Portal', session: session, onLogout: onLogout);
-  }
+  State<AdminShell> createState() => _AdminShellState();
 }
 
-class _PlaceholderShell extends StatelessWidget {
-  const _PlaceholderShell({required this.roleLabel, required this.session, required this.onLogout});
-  final String roleLabel;
-  final AuthSession session;
-  final Future<void> Function() onLogout;
+class _AdminShellState extends State<AdminShell> {
+  int _tabIndex = 0;
 
   @override
   Widget build(BuildContext context) {
+    final pages = [
+      AdminDashboardScreen(
+        session: widget.session,
+        onSelectTab: (idx) => setState(() => _tabIndex = idx),
+      ),
+      const AdminMembersScreen(),
+      const AdminEnrollmentsScreen(),
+      const AdminPaymentsScreen(),
+      AdminMoreScreen(session: widget.session, onLogout: widget.onLogout),
+    ];
+
     return Scaffold(
       appBar: AppBar(
-        title: Text('FitSphere · $roleLabel'),
-        actions: [IconButton(onPressed: onLogout, icon: const Icon(Icons.logout))],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          SectionHeader(
-            eyebrow: roleLabel.toUpperCase(),
-            title: 'Welcome, ${session.username}',
-            subtitle: 'Portal screens are being wired up next.',
-            trailing: AppBadge(label: session.role.toUpperCase(), tone: BadgeTone.green),
+        title: const Text('FitSphere Admin'),
+        actions: [
+          IconButton(
+            onPressed: widget.onLogout,
+            icon: const Icon(Icons.logout),
+            tooltip: 'Sign out',
           ),
-          const SizedBox(height: 16),
-          const ChangePasswordCard(),
-          const SizedBox(height: 16),
-          OutlinedButton.icon(
-            onPressed: onLogout,
-            icon: const Icon(Icons.logout, color: AppColors.rose),
-            label: const Text('Sign Out', style: TextStyle(color: AppColors.rose)),
+        ],
+      ),
+      body: IndexedStack(index: _tabIndex, children: pages),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tabIndex,
+        onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
+        indicatorColor: AppColors.primaryLight,
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.dashboard_outlined),
+            selectedIcon: Icon(Icons.dashboard, color: AppColors.primaryDark),
+            label: 'Home',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.groups_outlined),
+            selectedIcon: Icon(Icons.groups, color: AppColors.primaryDark),
+            label: 'Members',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.card_membership_outlined),
+            selectedIcon: Icon(Icons.card_membership, color: AppColors.primaryDark),
+            label: 'Enroll',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.payments_outlined),
+            selectedIcon: Icon(Icons.payments, color: AppColors.primaryDark),
+            label: 'Payments',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.tune_outlined),
+            selectedIcon: Icon(Icons.tune, color: AppColors.primaryDark),
+            label: 'More',
           ),
         ],
       ),
