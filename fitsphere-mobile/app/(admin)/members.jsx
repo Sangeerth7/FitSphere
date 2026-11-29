@@ -72,6 +72,7 @@ const emptyMemberForm = () => ({
   activity_level: 'moderate',
   diet_preference: 'non_vegetarian',
   dietary_restrictions: '',
+  assigned_trainer: '',
 });
 
 function calcBmi(height, weight) {
@@ -84,11 +85,13 @@ function calcBmi(height, weight) {
 
 export default function MembersScreen() {
   const [data, setData] = useState([]);
+  const [trainers, setTrainers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [search, setSearch] = useState('');
+  const [assigningMember, setAssigningMember] = useState(null);
 
   // Add / Edit modal state
   const [modalVisible, setModalVisible] = useState(false);
@@ -100,8 +103,12 @@ export default function MembersScreen() {
 
   const loadMembers = useCallback(async () => {
     try {
-      const rows = await fetchAll('members/');
+      const [rows, trainerRows] = await Promise.all([
+        fetchAll('members/'),
+        fetchAll('trainers/'),
+      ]);
       setData(rows);
+      setTrainers(trainerRows);
       setError('');
     } catch (err) {
       setError(errorText(err, 'Failed to fetch members. Please try again.'));
@@ -110,9 +117,12 @@ export default function MembersScreen() {
 
   useEffect(() => {
     let active = true;
-    fetchAll('members/')
-      .then((rows) => {
-        if (active) setData(rows);
+    Promise.all([fetchAll('members/'), fetchAll('trainers/')])
+      .then(([rows, trainerRows]) => {
+        if (active) {
+          setData(rows);
+          setTrainers(trainerRows);
+        }
       })
       .catch((err) => {
         if (active) setError(errorText(err, 'Failed to fetch members.'));
@@ -169,9 +179,29 @@ export default function MembersScreen() {
       activity_level: member.activity_level || 'moderate',
       diet_preference: member.diet_preference || 'non_vegetarian',
       dietary_restrictions: member.dietary_restrictions || '',
+      assigned_trainer: member.assigned_trainer ? String(member.assigned_trainer) : '',
     });
     setFormError('');
     setModalVisible(true);
+  };
+
+  const handleAssignTrainer = async (member, trainerId) => {
+    setError('');
+    setMessage('');
+    try {
+      const { data: updated } = await api.post(`members/${member.id}/assign-trainer/`, {
+        trainer_id: trainerId ? Number(trainerId) : null,
+      });
+      setData((prev) => prev.map((m) => (m.id === member.id ? updated : m)));
+      setMessage(
+        trainerId
+          ? `Assigned ${updated.assigned_trainer_name || 'trainer'} to "${updated.username}".`
+          : `Unassigned trainer from "${updated.username}".`
+      );
+      setAssigningMember(null);
+    } catch (err) {
+      setError(errorText(err, 'Could not assign trainer.'));
+    }
   };
 
   const handleSave = async () => {
@@ -199,6 +229,7 @@ export default function MembersScreen() {
       activity_level: form.activity_level || 'moderate',
       diet_preference: form.diet_preference || 'non_vegetarian',
       dietary_restrictions: form.dietary_restrictions.trim() || null,
+      assigned_trainer: form.assigned_trainer ? Number(form.assigned_trainer) : null,
     };
 
     if (!editingMember) {
@@ -290,6 +321,9 @@ export default function MembersScreen() {
         <View style={styles.badgesRow}>
           {item.goal ? <Badge variant="amber">{titleCase(item.goal)}</Badge> : null}
           {item.diet_preference ? <Badge variant="green">{titleCase(item.diet_preference)}</Badge> : null}
+          <Badge variant={item.assigned_trainer_name ? 'violet' : 'slate'}>
+            {item.assigned_trainer_name ? `Trainer: ${item.assigned_trainer_name}` : 'Unassigned'}
+          </Badge>
         </View>
 
         <View style={styles.metaGrid}>
@@ -330,6 +364,13 @@ export default function MembersScreen() {
           </View>
 
           <View style={styles.cardActions}>
+            <Pressable
+              onPress={() => setAssigningMember(item)}
+              style={({ pressed }) => [styles.actionEditBtn, pressed && styles.pressed]}
+            >
+              <Feather name="user-check" size={13} color={Colors.primaryDark} />
+              <Text style={styles.actionEditText}>Trainer</Text>
+            </Pressable>
             <Pressable
               onPress={() => openEditModal(item)}
               style={({ pressed }) => [styles.actionEditBtn, pressed && styles.pressed]}
@@ -642,6 +683,34 @@ export default function MembersScreen() {
               onChangeText={(v) => setForm((p) => ({ ...p, dietary_restrictions: v }))}
               placeholder="e.g. dairy, nuts (optional)"
             />
+
+            <View style={styles.chipBlock}>
+              <Text style={styles.fieldLabel}>Assigned Trainer</Text>
+              <View style={styles.chipRow}>
+                <Pressable
+                  onPress={() => setForm((p) => ({ ...p, assigned_trainer: '' }))}
+                  style={[styles.chip, !form.assigned_trainer && styles.chipActive]}
+                >
+                  <Text style={[styles.chipText, !form.assigned_trainer && styles.chipTextActive]}>
+                    Unassigned
+                  </Text>
+                </Pressable>
+                {trainers.map((t) => {
+                  const active = String(form.assigned_trainer) === String(t.id);
+                  return (
+                    <Pressable
+                      key={t.id}
+                      onPress={() => setForm((p) => ({ ...p, assigned_trainer: String(t.id) }))}
+                      style={[styles.chip, active && styles.chipActive]}
+                    >
+                      <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                        {t.username}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
           </View>
 
           <View style={styles.modalActions}>
@@ -656,6 +725,47 @@ export default function MembersScreen() {
               {editingMember ? 'Update Member' : 'Create Member'}
             </Button>
           </View>
+        </View>
+      </Modal>
+
+      {/* Assign Trainer Quick Modal */}
+      <Modal
+        visible={Boolean(assigningMember)}
+        title={assigningMember ? `Assign Trainer to ${assigningMember.username}` : 'Assign Trainer'}
+        eyebrow="Coaching Assignment"
+        onClose={() => setAssigningMember(null)}
+      >
+        <View style={styles.modalBody}>
+          <Pressable
+            onPress={() => handleAssignTrainer(assigningMember, null)}
+            style={[
+              styles.chip,
+              !assigningMember?.assigned_trainer && styles.chipActive,
+            ]}
+          >
+            <Text
+              style={[
+                styles.chipText,
+                !assigningMember?.assigned_trainer && styles.chipTextActive,
+              ]}
+            >
+              Unassigned
+            </Text>
+          </Pressable>
+          {trainers.map((t) => {
+            const active = assigningMember?.assigned_trainer === t.id;
+            return (
+              <Pressable
+                key={t.id}
+                onPress={() => handleAssignTrainer(assigningMember, t.id)}
+                style={[styles.chip, active && styles.chipActive]}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                  {t.username} · {t.specialization}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
       </Modal>
     </SafeAreaView>
