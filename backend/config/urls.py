@@ -15,13 +15,28 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
+from django.db import connection
+from django.http import JsonResponse
 from django.urls import path, include
 from drf_spectacular.views import (
     SpectacularAPIView,
     SpectacularSwaggerView,
 )
+
+
+def health_check(_request):
+    """Lightweight readiness probe verifying database connectivity."""
+    try:
+        connection.ensure_connection()
+        return JsonResponse({"status": "ok", "database": "ok"})
+    except Exception:
+        return JsonResponse({"status": "error", "database": "unavailable"}, status=503)
+
+
 urlpatterns = [
     path("admin/", admin.site.urls),
+
+    path("api/health/", health_check, name="api-health"),
 
     path("api/accounts/", include("accounts.urls")),
 
