@@ -69,6 +69,13 @@ from .services.notifications import (
     create_notification,
     generate_expiry_reminders,
 )
+from .services.razorpay_gateway import (
+    RazorpayGatewayError,
+    create_razorpay_order,
+    is_razorpay_configured,
+    verify_checkout_signature,
+    verify_webhook_signature,
+)
 
 
 def _related(user, name):
@@ -537,6 +544,195 @@ class PaymentViewSet(viewsets.ModelViewSet):
             "enrollment_paid_amount": enrollment.paid_amount,
             "due_remaining": enrollment.due_amount,
         })
+
+    def _capture_gateway_payment(self, payment_id, *, gateway_payment_id, signature=""):
+        with transaction.atomic():
+            locked = Payment.objects.select_for_update().get(pk=payment_id)
+            if locked.status == "paid":
+                return locked, False
+            locked.status = "paid"
+            locked.gateway_provider = "razorpay"
+            if gateway_payment_id:
+                locked.gateway_payment_id = gateway_payment_id
+                locked.transaction_id = gateway_payment_id
+            if signature:
+                locked.gateway_signature = signature
+            locked.save()
+        create_notification(
+            locked.enrollment.member.user,
+            category="payment",
+            title="Online Payment Confirmed",
+            message=(
+                f"Your ₹{locked.amount} online payment for {locked.enrollment.plan.name} "
+                f"succeeded. Receipt: {locked.receipt_number}."
+            ),
+            dedupe_key=f"rzp-paid-{locked.id}",
+        )
+        return locked, True
+
+    @action(detail=False, methods=["get"], url_path="gateway-config", permission_classes=[IsAuthenticated])
+    def gateway_config(self, request):
+        enabled = is_razorpay_configured()
+        return Response({
+            "provider": "razorpay",
+            "enabled": enabled,
+            "key_id": settings.RAZORPAY_KEY_ID if enabled else "",
+            "currency": "INR",
+        })
+
+    @action(detail=False, methods=["post"], url_path="create-order", permission_classes=[IsAuthenticated])
+    def create_order(self, request):
+        user = request.user
+        if user.role == "trainer":
+            raise PermissionDenied("Trainers cannot initiate membership payments.")
+
+        enrollment_id = request.data.get("enrollment")
+        if not enrollment_id:
+            raise ValidationError({"enrollment": "Enrollment ID is required."})
+
+        enrollment = MembershipEnrollment.objects.select_related(
+            "member__user", "plan"
+        ).filter(id=enrollment_id).first()
+        if enrollment is None:
+            raise ValidationError({"enrollment": "Enrollment not found."})
+
+        if user.role == "member":
+            profile = _related(user, "member_profile")
+            if profile is None or enrollment.member_id != profile.id:
+                raise PermissionDenied("You can only pay for your own enrollment.")
+
+        sync_expired_enrollments(member=enrollment.member)
+        enrollment.refresh_from_db()
+        if enrollment.status in {"expired", "cancelled"}:
+            raise ValidationError({"enrollment": f"Cannot pay for a {enrollment.status} enrollment."})
+
+        due = enrollment.due_amount
+        if due <= Decimal("0.00"):
+            raise ValidationError({"enrollment": "This enrollment has no remaining due balance."})
+
+        raw_amount = request.data.get("amount")
+        if raw_amount in (None, ""):
+            amount = due
+        else:
+            try:
+                amount = Decimal(str(raw_amount)).quantize(Decimal("0.01"))
+            except Exception:
+                raise ValidationError({"amount": "Enter a valid numeric amount."})
+            if amount <= Decimal("0.00"):
+                raise ValidationError({"amount": "Amount must be greater than zero."})
+            if amount > due:
+                raise ValidationError({"amount": f"Amount cannot exceed due balance ({due})."})
+
+        if not is_razorpay_configured():
+            return Response(
+                {
+                    "detail": (
+                        "Online Razorpay checkout is not configured yet. Add RAZORPAY_KEY_ID "
+                        "and RAZORPAY_KEY_SECRET in backend .env, or use Cash/Counter UPI for admin approval."
+                    )
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        receipt_tag = f"ENR-{enrollment.id}-{uuid.uuid4().hex[:6].upper()}"
+        try:
+            order = create_razorpay_order(
+                amount_inr=amount,
+                receipt_tag=receipt_tag,
+                notes={
+                    "enrollment_id": str(enrollment.id),
+                    "member": enrollment.member.user.username,
+                    "plan": enrollment.plan.name,
+                },
+            )
+        except RazorpayGatewayError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+
+        payment = Payment.objects.create(
+            enrollment=enrollment,
+            amount=amount,
+            payment_method="razorpay",
+            status="pending",
+            gateway_provider="razorpay",
+            gateway_order_id=order["id"],
+            notes=f"Razorpay order {order['id']}",
+        )
+        return Response(
+            {
+                "payment_id": payment.id,
+                "order_id": order["id"],
+                "amount": order["amount"],
+                "amount_inr": str(payment.amount),
+                "currency": order.get("currency", "INR"),
+                "key_id": settings.RAZORPAY_KEY_ID,
+                "plan_name": enrollment.plan.name,
+                "prefill": {
+                    "name": enrollment.member.user.username,
+                    "email": enrollment.member.user.email or "",
+                    "contact": enrollment.member.phone or "",
+                },
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+    @action(detail=False, methods=["post"], url_path="verify-order", permission_classes=[IsAuthenticated])
+    def verify_order(self, request):
+        order_id = str(request.data.get("razorpay_order_id") or "").strip()
+        payment_id = str(request.data.get("razorpay_payment_id") or "").strip()
+        signature = str(request.data.get("razorpay_signature") or "").strip()
+        if not order_id or not payment_id or not signature:
+            raise ValidationError(
+                {"detail": "razorpay_order_id, razorpay_payment_id, and razorpay_signature are required."}
+            )
+
+        payment = Payment.objects.select_related("enrollment__member__user").filter(
+            gateway_order_id=order_id
+        ).first()
+        if payment is None:
+            return Response({"detail": "Matching Razorpay order was not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        if request.user.role == "member":
+            profile = _related(request.user, "member_profile")
+            if profile is None or payment.enrollment.member_id != profile.id:
+                raise PermissionDenied("You cannot verify another member's payment.")
+        elif request.user.role != "admin":
+            raise PermissionDenied("Not authorized to verify payments.")
+
+        if not verify_checkout_signature(
+            order_id=order_id,
+            payment_id=payment_id,
+            signature=signature,
+        ):
+            raise ValidationError({"detail": "Payment signature verification failed."})
+
+        captured, _ = self._capture_gateway_payment(
+            payment.id,
+            gateway_payment_id=payment_id,
+            signature=signature,
+        )
+        return Response(self.get_serializer(captured).data)
+
+    @action(detail=False, methods=["post"], url_path="webhook", permission_classes=[AllowAny])
+    def webhook(self, request):
+        signature_header = request.META.get("HTTP_X_RAZORPAY_SIGNATURE", "")
+        if not getattr(settings, "RAZORPAY_WEBHOOK_SECRET", ""):
+            return Response({"detail": "Webhook secret not configured."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        if not verify_webhook_signature(raw_body=request.body, signature_header=signature_header):
+            return Response({"detail": "Invalid webhook signature."}, status=status.HTTP_400_BAD_REQUEST)
+
+        event = request.data.get("event")
+        if event == "payment.captured":
+            entity = (request.data.get("payload") or {}).get("payment", {}).get("entity", {})
+            order_id = entity.get("order_id")
+            rzp_payment_id = entity.get("id")
+            if order_id:
+                payment = Payment.objects.filter(gateway_order_id=order_id).first()
+                if payment is not None:
+                    self._capture_gateway_payment(
+                        payment.id,
+                        gateway_payment_id=rzp_payment_id or "",
+                    )
+        return Response({"received": True})
 
 
 class ExerciseViewSet(viewsets.ModelViewSet):

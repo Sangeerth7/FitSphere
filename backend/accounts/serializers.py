@@ -491,6 +491,9 @@ class PaymentSerializer(serializers.ModelSerializer):
             "status",
             "transaction_id",
             "receipt_number",
+            "gateway_provider",
+            "gateway_order_id",
+            "gateway_payment_id",
             "notes",
             "payment_date",
             "paid_at",
@@ -499,7 +502,16 @@ class PaymentSerializer(serializers.ModelSerializer):
             "enrollment_paid",
             "enrollment_due",
         ]
-        read_only_fields = ["transaction_id", "receipt_number", "payment_date", "paid_at", "created_at"]
+        read_only_fields = [
+            "transaction_id",
+            "receipt_number",
+            "gateway_provider",
+            "gateway_order_id",
+            "gateway_payment_id",
+            "payment_date",
+            "paid_at",
+            "created_at",
+        ]
 
     def validate(self, attrs):
         request = self.context.get("request")

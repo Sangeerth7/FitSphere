@@ -1,5 +1,8 @@
 from datetime import datetime, timedelta
 from decimal import Decimal
+import hashlib
+import hmac
+import json
 import zoneinfo
 
 from django.conf import settings
@@ -1627,6 +1630,118 @@ class SessionBookingAndCoachChatTests(TestCase):
 		self.client.force_authenticate(user=self.m1_user)
 		thread_msgs = self.client.get("/api/accounts/coach-messages/")
 		self.assertEqual(len(thread_msgs.data["results"]), 2)
+
+
+class RazorpayGatewayTests(TestCase):
+	def setUp(self):
+		User = get_user_model()
+		self.client = APIClient()
+		self.member_user = User.objects.create_user(
+			username="rzp-member", password="StrongPassword123!", role="member"
+		)
+		self.member = Member.objects.create(user=self.member_user, phone="9876543210")
+		self.plan = MembershipPlan.objects.create(
+			name="Gold Gateway", tier="gold", price="2000.00", duration_months=1, active=True
+		)
+		self.enrollment = MembershipEnrollment.objects.create(
+			member=self.member,
+			plan=self.plan,
+			start_date=timezone.localdate(),
+			end_date=timezone.localdate() + timedelta(days=30),
+			status="pending_payment",
+		)
+
+	@override_settings(RAZORPAY_KEY_ID="", RAZORPAY_KEY_SECRET="")
+	def test_gateway_returns_503_when_keys_missing_and_never_exposes_secret(self):
+		self.client.force_authenticate(user=self.member_user)
+		cfg = self.client.get("/api/accounts/payments/gateway-config/")
+		self.assertEqual(cfg.status_code, 200)
+		self.assertFalse(cfg.data["enabled"])
+		self.assertEqual(cfg.data["key_id"], "")
+
+		order_res = self.client.post(
+			"/api/accounts/payments/create-order/",
+			{"enrollment": self.enrollment.id},
+			format="json",
+		)
+		self.assertEqual(order_res.status_code, 503)
+
+	@override_settings(
+		RAZORPAY_KEY_ID="rzp_test_12345",
+		RAZORPAY_KEY_SECRET="rzp_secret_abcde",
+		RAZORPAY_WEBHOOK_SECRET="whsec_99999",
+	)
+	def test_create_verify_and_webhook_activate_enrollment(self):
+		self.client.force_authenticate(user=self.member_user)
+		cfg = self.client.get("/api/accounts/payments/gateway-config/")
+		self.assertTrue(cfg.data["enabled"])
+		self.assertEqual(cfg.data["key_id"], "rzp_test_12345")
+
+		with patch(
+			"accounts.views.create_razorpay_order",
+			return_value={"id": "order_RzpTest001", "amount": 236000, "currency": "INR"},
+		):
+			order_res = self.client.post(
+				"/api/accounts/payments/create-order/",
+				{"enrollment": self.enrollment.id},
+				format="json",
+			)
+		self.assertEqual(order_res.status_code, 201)
+		self.assertEqual(order_res.data["order_id"], "order_RzpTest001")
+		self.assertEqual(order_res.data["amount"], 236000)
+
+		# Bad signature rejected
+		bad_verify = self.client.post(
+			"/api/accounts/payments/verify-order/",
+			{
+				"razorpay_order_id": "order_RzpTest001",
+				"razorpay_payment_id": "pay_RzpTest999",
+				"razorpay_signature": "tampered_sig",
+			},
+			format="json",
+		)
+		self.assertEqual(bad_verify.status_code, 400)
+		self.enrollment.refresh_from_db()
+		self.assertEqual(self.enrollment.status, "pending_payment")
+
+		# Valid HMAC signature verifies & activates enrollment immediately
+		valid_sig = hmac.new(
+			b"rzp_secret_abcde",
+			b"order_RzpTest001|pay_RzpTest999",
+			hashlib.sha256,
+		).hexdigest()
+		ok_verify = self.client.post(
+			"/api/accounts/payments/verify-order/",
+			{
+				"razorpay_order_id": "order_RzpTest001",
+				"razorpay_payment_id": "pay_RzpTest999",
+				"razorpay_signature": valid_sig,
+			},
+			format="json",
+		)
+		self.assertEqual(ok_verify.status_code, 200)
+		self.assertEqual(ok_verify.data["status"], "paid")
+		self.assertTrue(ok_verify.data["receipt_number"].startswith("FS-"))
+
+		self.enrollment.refresh_from_db()
+		self.assertEqual(self.enrollment.status, "active")
+
+		# Signed webhook call succeeds idempotently
+		self.client.force_authenticate(user=None)
+		body_bytes = json.dumps({
+			"event": "payment.captured",
+			"payload": {"payment": {"entity": {"id": "pay_RzpTest999", "order_id": "order_RzpTest001"}}},
+		}).encode("utf-8")
+		wh_sig = hmac.new(b"whsec_99999", body_bytes, hashlib.sha256).hexdigest()
+		wh_res = self.client.post(
+			"/api/accounts/payments/webhook/",
+			data=body_bytes,
+			content_type="application/json",
+			HTTP_X_RAZORPAY_SIGNATURE=wh_sig,
+		)
+		self.assertEqual(wh_res.status_code, 200)
+		self.assertTrue(wh_res.data["received"])
+
 
 
 

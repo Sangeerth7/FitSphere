@@ -274,6 +274,7 @@ class Payment(models.Model):
         ("cash", "Cash"),
         ("upi", "UPI"),
         ("card", "Card"),
+        ("razorpay", "Razorpay Online"),
     ]
 
     STATUS_CHOICES = [
@@ -319,6 +320,11 @@ class Payment(models.Model):
         null=True,
     )
 
+    gateway_provider = models.CharField(max_length=30, blank=True, default="")
+    gateway_order_id = models.CharField(max_length=100, unique=True, blank=True, null=True)
+    gateway_payment_id = models.CharField(max_length=100, unique=True, blank=True, null=True)
+    gateway_signature = models.CharField(max_length=255, blank=True, default="")
+
     notes = models.TextField(blank=True, default="")
 
     payment_date = models.DateField(default=timezone.localdate)
@@ -328,6 +334,8 @@ class Payment(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     def ensure_payment_metadata(self):
+        if self.gateway_payment_id and not self.transaction_id:
+            self.transaction_id = self.gateway_payment_id
         if not self.transaction_id:
             self.transaction_id = f"TXN-{uuid.uuid4().hex[:12].upper()}"
         if self.status == "paid":
