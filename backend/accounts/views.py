@@ -7,6 +7,7 @@ from django.conf import settings
 from django.contrib.auth.tokens import default_token_generator
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.mail import send_mail
+from django.db import transaction
 from django.utils import timezone
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
@@ -22,14 +23,17 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from .models import (
     Announcement,
     Attendance,
+    CoachMessage,
     DietPlan,
     Exercise,
+    GymSession,
     Member,
     MembershipEnrollment,
     MembershipPlan,
     Notification,
     Payment,
     ProgressLog,
+    SessionBooking,
     Trainer,
     User,
     WorkoutPlan,
@@ -38,8 +42,10 @@ from .permissions import IsAdmin, IsAdminOrTrainer
 from .serializers import (
     AnnouncementSerializer,
     AttendanceSerializer,
+    CoachMessageSerializer,
     DietPlanSerializer,
     ExerciseSerializer,
+    GymSessionSerializer,
     LoginSerializer,
     MemberSerializer,
     MembershipEnrollmentSerializer,
@@ -51,6 +57,7 @@ from .serializers import (
     PaymentSerializer,
     ProgressLogSerializer,
     RegisterSerializer,
+    SessionBookingSerializer,
     TrainerSerializer,
     WorkoutPlanSerializer,
     record_progress_snapshot,
@@ -1086,3 +1093,358 @@ class NotificationViewSet(viewsets.ModelViewSet):
     def mark_all_read(self, request):
         updated = Notification.objects.filter(recipient=request.user, is_read=False).update(is_read=True)
         return Response({"marked_read": updated})
+
+
+class GymSessionViewSet(viewsets.ModelViewSet):
+    serializer_class = GymSessionSerializer
+
+    def get_permissions(self):
+        if self.request.method in ("GET", "HEAD", "OPTIONS") or getattr(self, "action", None) in (
+            "book",
+            "cancel_booking",
+        ):
+            return [IsAuthenticated()]
+        return [IsAdminOrTrainer()]
+
+    def get_queryset(self):
+        qs = GymSession.objects.select_related("trainer__user").prefetch_related("bookings")
+        upcoming = self.request.query_params.get("upcoming")
+        if upcoming == "true":
+            today = timezone.localdate()
+            qs = qs.filter(date__gte=today, status="scheduled")
+        session_type = self.request.query_params.get("session_type")
+        if session_type:
+            qs = qs.filter(session_type=session_type)
+        return qs
+
+    def perform_create(self, serializer):
+        user = self.request.user
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            if trainer is None:
+                raise PermissionDenied("This account has no trainer profile yet.")
+            serializer.save(trainer=trainer)
+            return
+        serializer.save()
+
+    def perform_update(self, serializer):
+        user = self.request.user
+        instance = serializer.instance
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            if trainer is None or instance.trainer_id != trainer.id:
+                raise PermissionDenied("You can only modify your own sessions.")
+        prev_status = instance.status
+        updated = serializer.save()
+        if prev_status != "cancelled" and updated.status == "cancelled":
+            active_bookings = list(
+                updated.bookings.select_related("member__user").filter(status="booked")
+            )
+            if active_bookings:
+                updated.bookings.filter(status="booked").update(status="cancelled")
+                for b in active_bookings:
+                    create_notification(
+                        b.member.user,
+                        category="booking",
+                        title="Session Cancelled",
+                        message=f'"{updated.title}" on {updated.date} was cancelled.',
+                    )
+
+    def perform_destroy(self, instance):
+        user = self.request.user
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            if trainer is None or instance.trainer_id != trainer.id:
+                raise PermissionDenied("You can only delete your own sessions.")
+        instance.delete()
+
+    @action(detail=True, methods=["post"], url_path="book")
+    def book(self, request, pk=None):
+        user = request.user
+        if user.role == "member":
+            member = _related(user, "member_profile")
+            if member is None or not member.is_active:
+                raise PermissionDenied("Your member profile is not active.")
+        elif user.role == "admin":
+            member_id = request.data.get("member_id") or request.data.get("member")
+            if not member_id:
+                raise ValidationError({"member_id": "Specify member_id to book on their behalf."})
+            member = Member.objects.filter(id=member_id, is_active=True).first()
+            if member is None:
+                raise ValidationError({"member_id": "Active member not found."})
+        else:
+            raise PermissionDenied("Only members or admins can create session bookings.")
+
+        if get_active_enrollment(member) is None:
+            raise ValidationError(
+                {"detail": "An active gym membership is required to book classes or PT slots."}
+            )
+
+        notes = str(request.data.get("notes") or "").strip()
+        with transaction.atomic():
+            session = GymSession.objects.select_for_update().get(pk=pk)
+            if session.status != "scheduled":
+                raise ValidationError({"detail": "This session is not open for booking."})
+            now_local = timezone.localtime()
+            if session.date < now_local.date() or (
+                session.date == now_local.date() and session.end_time <= now_local.time()
+            ):
+                raise ValidationError({"detail": "Cannot book a session that has already ended."})
+
+            existing = SessionBooking.objects.filter(session=session, member=member).first()
+            if existing and existing.status in ("booked", "attended"):
+                raise ValidationError({"detail": "You already have an active booking for this session."})
+
+            taken = SessionBooking.objects.filter(
+                session=session, status__in=["booked", "attended"]
+            ).count()
+            if taken >= session.capacity:
+                raise ValidationError({"detail": "Sorry, this session is already full."})
+
+            if existing:
+                existing.status = "booked"
+                existing.notes = notes
+                existing.save(update_fields=["status", "notes", "updated_at"])
+                booking = existing
+                code = status.HTTP_200_OK
+            else:
+                booking = SessionBooking.objects.create(
+                    session=session,
+                    member=member,
+                    status="booked",
+                    notes=notes,
+                )
+                code = status.HTTP_201_CREATED
+
+        if session.trainer is not None:
+            create_notification(
+                session.trainer.user,
+                category="booking",
+                title="New Session Booking",
+                message=f'{member.user.username} booked "{session.title}" on {session.date}.',
+            )
+        create_notification(
+            member.user,
+            category="booking",
+            title="Session Confirmed",
+            message=f'You are booked for "{session.title}" on {session.date} at {session.start_time.strftime("%I:%M %p")}.',
+        )
+        return Response(SessionBookingSerializer(booking).data, status=code)
+
+    @action(detail=True, methods=["post"], url_path="cancel-booking")
+    def cancel_booking(self, request, pk=None):
+        session = self.get_object()
+        if request.user.role != "member":
+            raise PermissionDenied("Members can cancel their booking from here.")
+        member = _related(request.user, "member_profile")
+        booking = SessionBooking.objects.filter(session=session, member=member, status="booked").first()
+        if booking is None:
+            raise ValidationError({"detail": "No active booking found for this session."})
+        booking.status = "cancelled"
+        booking.save(update_fields=["status", "updated_at"])
+        if session.trainer is not None:
+            create_notification(
+                session.trainer.user,
+                category="booking",
+                title="Booking Cancelled",
+                message=f'{member.user.username} cancelled "{session.title}" on {session.date}.',
+            )
+        return Response(SessionBookingSerializer(booking).data)
+
+
+class SessionBookingViewSet(viewsets.ReadOnlyModelViewSet):
+    serializer_class = SessionBookingSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        qs = SessionBooking.objects.select_related("session__trainer__user", "member__user")
+        user = self.request.user
+        if user.role == "member":
+            return qs.filter(member__user=user)
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            return qs.filter(session__trainer=trainer) if trainer else qs.none()
+        return qs
+
+    @action(detail=True, methods=["post"], url_path="cancel")
+    def cancel(self, request, pk=None):
+        booking = self.get_object()
+        user = request.user
+        if user.role == "member" and booking.member.user_id != user.id:
+            raise PermissionDenied("You can only cancel your own booking.")
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            if trainer is None or booking.session.trainer_id != trainer.id:
+                raise PermissionDenied("You can only manage bookings for your sessions.")
+        if booking.status != "booked":
+            raise ValidationError({"detail": f"Cannot cancel a booking with status '{booking.status}'."})
+        booking.status = "cancelled"
+        booking.save(update_fields=["status", "updated_at"])
+        if booking.session.trainer is not None and user.role == "member":
+            create_notification(
+                booking.session.trainer.user,
+                category="booking",
+                title="Booking Cancelled",
+                message=f'{booking.member.user.username} cancelled "{booking.session.title}".',
+            )
+        return Response(self.get_serializer(booking).data)
+
+    @action(detail=True, methods=["post"], url_path="mark-status", permission_classes=[IsAdminOrTrainer])
+    def mark_status(self, request, pk=None):
+        booking = self.get_object()
+        user = request.user
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            if trainer is None or booking.session.trainer_id != trainer.id:
+                raise PermissionDenied("You can only mark bookings for your own sessions.")
+        next_status = str(request.data.get("status") or "").strip().lower()
+        if next_status not in ("booked", "attended", "cancelled", "no_show"):
+            raise ValidationError({"status": "Choose one of booked, attended, cancelled, or no_show."})
+        booking.status = next_status
+        booking.save(update_fields=["status", "updated_at"])
+        return Response(self.get_serializer(booking).data)
+
+
+class CoachMessageViewSet(viewsets.ModelViewSet):
+    serializer_class = CoachMessageSerializer
+    permission_classes = [IsAuthenticated]
+    http_method_names = ["get", "post", "head", "options"]
+
+    def get_queryset(self):
+        qs = CoachMessage.objects.select_related("member__user", "trainer__user", "sender")
+        user = self.request.user
+        if user.role == "member":
+            member = _related(user, "member_profile")
+            return qs.filter(member=member) if member else qs.none()
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            if trainer is None:
+                return qs.none()
+            qs = qs.filter(trainer=trainer)
+            member_id = self.request.query_params.get("member")
+            if member_id:
+                qs = qs.filter(member_id=member_id)
+            return qs
+        member_id = self.request.query_params.get("member")
+        if member_id:
+            qs = qs.filter(member_id=member_id)
+        return qs
+
+    def perform_create(self, serializer):
+        user = self.request.user
+        if user.role == "member":
+            member = _related(user, "member_profile")
+            if member is None or not member.is_active:
+                raise PermissionDenied("Your member profile is not active.")
+            if member.assigned_trainer is None:
+                raise ValidationError(
+                    {"detail": "No trainer is assigned yet. Ask admin to assign a coach."}
+                )
+            msg = serializer.save(member=member, trainer=member.assigned_trainer, sender=user)
+            create_notification(
+                member.assigned_trainer.user,
+                category="chat",
+                title=f"Message from {member.user.username}",
+                message=msg.body[:120],
+            )
+            return
+
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            if trainer is None:
+                raise PermissionDenied("This account has no trainer profile.")
+            member_id = self.request.data.get("member")
+            if not member_id:
+                raise ValidationError({"member": "Select an assigned member to message."})
+            member = Member.objects.select_related("user").filter(id=member_id, is_active=True).first()
+            if member is None or member.assigned_trainer_id != trainer.id:
+                raise PermissionDenied("You can only message your assigned members.")
+            msg = serializer.save(member=member, trainer=trainer, sender=user)
+            create_notification(
+                member.user,
+                category="chat",
+                title=f"Message from Coach {trainer.user.username}",
+                message=msg.body[:120],
+            )
+            return
+
+        raise PermissionDenied("Only members and assigned trainers can exchange coaching messages.")
+
+    @action(detail=False, methods=["get"], url_path="threads")
+    def threads(self, request):
+        user = request.user
+        rows = []
+        if user.role == "member":
+            member = _related(user, "member_profile")
+            if member and member.assigned_trainer:
+                trainer = member.assigned_trainer
+                last = CoachMessage.objects.filter(member=member, trainer=trainer).order_by("-created_at", "-id").first()
+                unread = CoachMessage.objects.filter(member=member, trainer=trainer, is_read=False).exclude(sender=user).count()
+                rows.append({
+                    "member_id": member.id,
+                    "member_name": user.username,
+                    "trainer_id": trainer.id,
+                    "trainer_name": trainer.user.username,
+                    "trainer_specialization": trainer.specialization,
+                    "last_message": last.body if last else None,
+                    "last_message_at": last.created_at if last else None,
+                    "unread_count": unread,
+                })
+            return Response(rows)
+
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            if trainer is None:
+                return Response([])
+            members = Member.objects.select_related("user").filter(assigned_trainer=trainer, is_active=True)
+            for m in members:
+                last = CoachMessage.objects.filter(member=m, trainer=trainer).order_by("-created_at", "-id").first()
+                unread = CoachMessage.objects.filter(member=m, trainer=trainer, is_read=False).exclude(sender=user).count()
+                rows.append({
+                    "member_id": m.id,
+                    "member_name": m.user.username,
+                    "goal": m.goal,
+                    "trainer_id": trainer.id,
+                    "trainer_name": user.username,
+                    "last_message": last.body if last else None,
+                    "last_message_at": last.created_at if last else None,
+                    "unread_count": unread,
+                })
+            rows.sort(key=lambda r: r["last_message_at"].isoformat() if r["last_message_at"] else "", reverse=True)
+            return Response(rows)
+
+        members = Member.objects.select_related("user", "assigned_trainer__user").filter(
+            is_active=True, assigned_trainer__isnull=False
+        )
+        for m in members:
+            last = CoachMessage.objects.filter(member=m).order_by("-created_at", "-id").first()
+            rows.append({
+                "member_id": m.id,
+                "member_name": m.user.username,
+                "trainer_id": m.assigned_trainer_id,
+                "trainer_name": m.assigned_trainer.user.username,
+                "last_message": last.body if last else None,
+                "last_message_at": last.created_at if last else None,
+                "unread_count": 0,
+            })
+        return Response(rows)
+
+    @action(detail=False, methods=["post"], url_path="mark-thread-read")
+    def mark_thread_read(self, request):
+        user = request.user
+        if user.role == "member":
+            member = _related(user, "member_profile")
+            if member is None:
+                return Response({"marked_read": 0})
+            updated = CoachMessage.objects.filter(member=member, is_read=False).exclude(sender=user).update(is_read=True)
+            return Response({"marked_read": updated})
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            member_id = request.data.get("member") or request.data.get("member_id")
+            if trainer is None or not member_id:
+                return Response({"marked_read": 0})
+            updated = CoachMessage.objects.filter(
+                trainer=trainer, member_id=member_id, is_read=False
+            ).exclude(sender=user).update(is_read=True)
+            return Response({"marked_read": updated})
+        return Response({"marked_read": 0})

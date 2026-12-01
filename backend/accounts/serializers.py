@@ -14,15 +14,18 @@ from rest_framework import serializers
 from .models import (
     Announcement,
     Attendance,
+    CoachMessage,
     DietMeal,
     DietPlan,
     Exercise,
+    GymSession,
     Member,
     MembershipEnrollment,
     MembershipPlan,
     Notification,
     Payment,
     ProgressLog,
+    SessionBooking,
     Trainer,
     User,
     WorkoutPlan,
@@ -770,3 +773,127 @@ class NotificationSerializer(serializers.ModelSerializer):
             "created_at",
         ]
         read_only_fields = ["category", "title", "message", "created_at"]
+
+
+class GymSessionSerializer(serializers.ModelSerializer):
+    trainer_name = serializers.CharField(source="trainer.user.username", read_only=True)
+    booked_count = serializers.IntegerField(read_only=True)
+    seats_left = serializers.IntegerField(read_only=True)
+    my_booking_id = serializers.SerializerMethodField()
+    my_booking_status = serializers.SerializerMethodField()
+
+    class Meta:
+        model = GymSession
+        fields = [
+            "id",
+            "title",
+            "session_type",
+            "category",
+            "trainer",
+            "trainer_name",
+            "date",
+            "start_time",
+            "end_time",
+            "capacity",
+            "booked_count",
+            "seats_left",
+            "location",
+            "description",
+            "status",
+            "my_booking_id",
+            "my_booking_status",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["created_at", "updated_at"]
+
+    def _my_booking(self, instance):
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if not user or not user.is_authenticated or user.role != "member":
+            return None
+        profile = getattr(user, "member_profile", None)
+        if profile is None:
+            return None
+        return instance.bookings.filter(member=profile).first()
+
+    def get_my_booking_id(self, instance):
+        booking = self._my_booking(instance)
+        return booking.id if booking and booking.status in ("booked", "attended") else None
+
+    def get_my_booking_status(self, instance):
+        booking = self._my_booking(instance)
+        return booking.status if booking else None
+
+    def validate(self, attrs):
+        start = attrs.get("start_time", getattr(self.instance, "start_time", None))
+        end = attrs.get("end_time", getattr(self.instance, "end_time", None))
+        if start and end and end <= start:
+            raise serializers.ValidationError({"end_time": "End time must be after start time."})
+        session_type = attrs.get("session_type", getattr(self.instance, "session_type", "group_class"))
+        capacity = attrs.get("capacity", getattr(self.instance, "capacity", 12))
+        if session_type == "personal_training" and capacity > 2:
+            raise serializers.ValidationError(
+                {"capacity": "1-on-1 Personal Training capacity should be 1 or 2."}
+            )
+        return attrs
+
+
+class SessionBookingSerializer(serializers.ModelSerializer):
+    member_name = serializers.CharField(source="member.user.username", read_only=True)
+    session_title = serializers.CharField(source="session.title", read_only=True)
+    session_date = serializers.DateField(source="session.date", read_only=True)
+    session_start_time = serializers.TimeField(source="session.start_time", read_only=True)
+    session_end_time = serializers.TimeField(source="session.end_time", read_only=True)
+    session_location = serializers.CharField(source="session.location", read_only=True)
+    trainer_name = serializers.CharField(source="session.trainer.user.username", read_only=True)
+
+    class Meta:
+        model = SessionBooking
+        fields = [
+            "id",
+            "session",
+            "session_title",
+            "session_date",
+            "session_start_time",
+            "session_end_time",
+            "session_location",
+            "trainer_name",
+            "member",
+            "member_name",
+            "status",
+            "notes",
+            "booked_at",
+            "updated_at",
+        ]
+        read_only_fields = ["member", "booked_at", "updated_at"]
+
+
+class CoachMessageSerializer(serializers.ModelSerializer):
+    sender_name = serializers.CharField(source="sender.username", read_only=True)
+    sender_role = serializers.CharField(source="sender.role", read_only=True)
+    member_name = serializers.CharField(source="member.user.username", read_only=True)
+    trainer_name = serializers.CharField(source="trainer.user.username", read_only=True)
+
+    class Meta:
+        model = CoachMessage
+        fields = [
+            "id",
+            "member",
+            "member_name",
+            "trainer",
+            "trainer_name",
+            "sender",
+            "sender_name",
+            "sender_role",
+            "body",
+            "is_read",
+            "created_at",
+        ]
+        read_only_fields = ["member", "trainer", "sender", "is_read", "created_at"]
+
+    def validate_body(self, value):
+        cleaned = (value or "").strip()
+        if not cleaned:
+            raise serializers.ValidationError("Message body cannot be empty.")
+        return cleaned

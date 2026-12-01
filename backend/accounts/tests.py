@@ -1489,4 +1489,145 @@ class NotificationAndAnnouncementTests(TestCase):
 		self.assertEqual(self.client.get("/api/accounts/notifications/unread-count/").data["unread_count"], 0)
 
 
+class SessionBookingAndCoachChatTests(TestCase):
+	def setUp(self):
+		User = get_user_model()
+		self.client = APIClient()
+		self.admin_user = User.objects.create_user(
+			username="bk-admin", password="StrongPassword123!", role="admin"
+		)
+		self.trainer_user = User.objects.create_user(
+			username="bk-trainer", password="StrongPassword123!", role="trainer"
+		)
+		self.trainer = Trainer.objects.create(
+			user=self.trainer_user,
+			specialization="HIIT & Conditioning",
+			qualification="CSCS",
+			experience=4,
+			salary="35000.00",
+		)
+		self.m1_user = User.objects.create_user(
+			username="bk-member1", password="StrongPassword123!", role="member"
+		)
+		self.m2_user = User.objects.create_user(
+			username="bk-member2", password="StrongPassword123!", role="member"
+		)
+		self.member1 = Member.objects.create(user=self.m1_user, assigned_trainer=self.trainer)
+		self.member2 = Member.objects.create(user=self.m2_user)
+		self.plan = MembershipPlan.objects.create(
+			name="Gold Booking", tier="gold", price="3000.00", duration_months=1, active=True
+		)
+		today = timezone.localdate()
+		MembershipEnrollment.objects.create(
+			member=self.member1,
+			plan=self.plan,
+			start_date=today - timedelta(days=2),
+			end_date=today + timedelta(days=28),
+			status="active",
+		)
+
+	def test_class_booking_capacity_membership_guard_and_cancellation(self):
+		tomorrow = str(timezone.localdate() + timedelta(days=1))
+		self.client.force_authenticate(user=self.trainer_user)
+		sess_res = self.client.post(
+			"/api/accounts/sessions/",
+			{
+				"title": "Morning HIIT Blast",
+				"session_type": "group_class",
+				"category": "hiit",
+				"date": tomorrow,
+				"start_time": "07:00",
+				"end_time": "08:00",
+				"capacity": 1,
+				"location": "Studio A",
+			},
+			format="json",
+		)
+		self.assertEqual(sess_res.status_code, 201)
+		session_id = sess_res.data["id"]
+
+		# Member without active membership cannot book
+		self.client.force_authenticate(user=self.m2_user)
+		blocked = self.client.post(f"/api/accounts/sessions/{session_id}/book/")
+		self.assertEqual(blocked.status_code, 400)
+
+		# Active member books 1/1 seat
+		self.client.force_authenticate(user=self.m1_user)
+		book_res = self.client.post(f"/api/accounts/sessions/{session_id}/book/")
+		self.assertEqual(book_res.status_code, 201)
+		self.assertEqual(book_res.data["status"], "booked")
+
+		# Second active member cannot exceed capacity=1
+		MembershipEnrollment.objects.create(
+			member=self.member2,
+			plan=self.plan,
+			start_date=timezone.localdate(),
+			end_date=timezone.localdate() + timedelta(days=30),
+			status="active",
+		)
+		full_res = self.client.force_authenticate(user=self.m2_user)
+		full_res = self.client.post(f"/api/accounts/sessions/{session_id}/book/")
+		self.assertEqual(full_res.status_code, 400)
+
+		# Member1 cancels -> Member2 can book freed seat
+		self.client.force_authenticate(user=self.m1_user)
+		cancel_res = self.client.post(f"/api/accounts/sessions/{session_id}/cancel-booking/")
+		self.assertEqual(cancel_res.status_code, 200)
+		self.assertEqual(cancel_res.data["status"], "cancelled")
+
+		self.client.force_authenticate(user=self.m2_user)
+		rebook_res = self.client.post(f"/api/accounts/sessions/{session_id}/book/")
+		self.assertEqual(rebook_res.status_code, 201)
+
+	def test_direct_member_trainer_chat_and_thread_scoping(self):
+		# Unassigned member2 cannot start chat
+		self.client.force_authenticate(user=self.m2_user)
+		unassigned = self.client.post(
+			"/api/accounts/coach-messages/",
+			{"body": "Hey coach?"},
+			format="json",
+		)
+		self.assertEqual(unassigned.status_code, 400)
+
+		# Assigned member1 sends message -> trainer sees unread thread & replies
+		self.client.force_authenticate(user=self.m1_user)
+		send1 = self.client.post(
+			"/api/accounts/coach-messages/",
+			{"body": "Can I swap squats for leg press today?"},
+			format="json",
+		)
+		self.assertEqual(send1.status_code, 201)
+
+		self.client.force_authenticate(user=self.trainer_user)
+		threads = self.client.get("/api/accounts/coach-messages/threads/")
+		self.assertEqual(threads.status_code, 200)
+		self.assertEqual(len(threads.data), 1)
+		self.assertEqual(threads.data[0]["unread_count"], 1)
+
+		self.client.post(
+			"/api/accounts/coach-messages/mark-thread-read/",
+			{"member": self.member1.id},
+			format="json",
+		)
+		reply = self.client.post(
+			"/api/accounts/coach-messages/",
+			{"member": self.member1.id, "body": "Yes, 4x12 controlled leg press works great."},
+			format="json",
+		)
+		self.assertEqual(reply.status_code, 201)
+
+		# Trainer cannot message unassigned member2
+		forbidden_reply = self.client.post(
+			"/api/accounts/coach-messages/",
+			{"member": self.member2.id, "body": "Cross-client leak"},
+			format="json",
+		)
+		self.assertEqual(forbidden_reply.status_code, 403)
+
+		self.client.force_authenticate(user=self.m1_user)
+		thread_msgs = self.client.get("/api/accounts/coach-messages/")
+		self.assertEqual(len(thread_msgs.data["results"]), 2)
+
+
+
 

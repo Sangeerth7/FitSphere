@@ -598,6 +598,8 @@ class Notification(models.Model):
         ("workout", "Workout Plan"),
         ("diet", "Diet Plan"),
         ("trainer", "Trainer Assignment"),
+        ("booking", "Session Booking"),
+        ("chat", "Coach Message"),
         ("announcement", "Announcement"),
         ("system", "System"),
     ]
@@ -619,3 +621,123 @@ class Notification(models.Model):
 
     def __str__(self):
         return f"{self.recipient.username}: {self.title}"
+
+
+class GymSession(models.Model):
+    SESSION_TYPES = [
+        ("group_class", "Group Class"),
+        ("personal_training", "1-on-1 Personal Training"),
+    ]
+
+    CATEGORY_CHOICES = [
+        ("strength", "Strength"),
+        ("hiit", "HIIT"),
+        ("yoga", "Yoga"),
+        ("cardio", "Cardio & Spin"),
+        ("mobility", "Mobility"),
+        ("pt", "Personal Training"),
+    ]
+
+    STATUS_CHOICES = [
+        ("scheduled", "Scheduled"),
+        ("completed", "Completed"),
+        ("cancelled", "Cancelled"),
+    ]
+
+    title = models.CharField(max_length=120)
+    session_type = models.CharField(max_length=25, choices=SESSION_TYPES, default="group_class")
+    category = models.CharField(max_length=30, choices=CATEGORY_CHOICES, default="strength")
+    trainer = models.ForeignKey(
+        Trainer,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="gym_sessions",
+    )
+    date = models.DateField(default=timezone.localdate)
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+    capacity = models.PositiveIntegerField(default=12, validators=[MinValueValidator(1)])
+    location = models.CharField(max_length=80, blank=True, default="Main Gym Floor")
+    description = models.TextField(blank=True, default="")
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="scheduled")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["date", "start_time", "id"]
+
+    @property
+    def booked_count(self):
+        return self.bookings.filter(status__in=["booked", "attended"]).count()
+
+    @property
+    def seats_left(self):
+        return max(0, self.capacity - self.booked_count)
+
+    def __str__(self):
+        return f"{self.title} ({self.date} {self.start_time})"
+
+
+class SessionBooking(models.Model):
+    STATUS_CHOICES = [
+        ("booked", "Booked"),
+        ("attended", "Attended"),
+        ("cancelled", "Cancelled"),
+        ("no_show", "No Show"),
+    ]
+
+    session = models.ForeignKey(
+        GymSession,
+        on_delete=models.CASCADE,
+        related_name="bookings",
+    )
+    member = models.ForeignKey(
+        Member,
+        on_delete=models.CASCADE,
+        related_name="session_bookings",
+    )
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="booked")
+    notes = models.TextField(blank=True, default="")
+    booked_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-booked_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["session", "member"],
+                name="unique_member_session_booking",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.member.user.username} -> {self.session.title} ({self.status})"
+
+
+class CoachMessage(models.Model):
+    member = models.ForeignKey(
+        Member,
+        on_delete=models.CASCADE,
+        related_name="coach_messages",
+    )
+    trainer = models.ForeignKey(
+        Trainer,
+        on_delete=models.CASCADE,
+        related_name="coach_messages",
+    )
+    sender = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="sent_coach_messages",
+    )
+    body = models.TextField()
+    is_read = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+    def __str__(self):
+        return f"{self.sender.username}: {self.body[:40]}"
+
