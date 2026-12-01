@@ -26,6 +26,8 @@ import MemberAttendance from "./pages/member/MemberAttendance";
 import MemberProgress from "./pages/member/MemberProgress";
 import MemberProfile from "./pages/member/MemberProfile";
 import Notifications from "./pages/Notifications";
+import Sessions from "./pages/Sessions";
+import CoachChat from "./pages/CoachChat";
 
 export default function App() {
   return (
@@ -45,6 +47,7 @@ export default function App() {
               <Route path="attendance" element={<Attendance />} />
               <Route path="workouts" element={<Workouts />} />
               <Route path="diets" element={<DietPlans />} />
+              <Route path="sessions" element={<Sessions />} />
               <Route path="notifications" element={<Notifications />} />
             </Route>
             <Route path="trainer" element={<TrainerRoute />}>
@@ -53,6 +56,8 @@ export default function App() {
               <Route path="workouts" element={<TrainerWorkouts />} />
               <Route path="diets" element={<TrainerDiets />} />
               <Route path="attendance" element={<TrainerAttendance />} />
+              <Route path="sessions" element={<Sessions />} />
+              <Route path="chat" element={<CoachChat />} />
               <Route path="notifications" element={<Notifications />} />
               <Route path="profile" element={<TrainerProfile />} />
             </Route>
@@ -62,6 +67,8 @@ export default function App() {
               <Route path="workout" element={<MemberWorkout />} />
               <Route path="diet" element={<MemberDiet />} />
               <Route path="attendance" element={<MemberAttendance />} />
+              <Route path="sessions" element={<Sessions />} />
+              <Route path="chat" element={<CoachChat />} />
               <Route path="progress" element={<MemberProgress />} />
               <Route path="notifications" element={<Notifications />} />
               <Route path="profile" element={<MemberProfile />} />

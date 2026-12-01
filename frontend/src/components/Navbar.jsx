@@ -8,6 +8,8 @@ import { ChangePasswordForm } from "./ChangePasswordCard";
 
 const routeLabels = [
   ["/trainer/notifications", "Notifications"],
+  ["/trainer/sessions", "Sessions & PT"],
+  ["/trainer/chat", "Coach Chat"],
   ["/trainer/members", "My Members"],
   ["/trainer/workouts", "Workouts"],
   ["/trainer/diets", "Diet Plans"],
@@ -15,6 +17,8 @@ const routeLabels = [
   ["/trainer/profile", "Profile"],
   ["/trainer", "Dashboard"],
   ["/member/notifications", "Notifications"],
+  ["/member/sessions", "Classes & PT"],
+  ["/member/chat", "Coach Chat"],
   ["/member/membership", "My Membership"],
   ["/member/workout", "My Workout"],
   ["/member/diet", "My Diet"],
@@ -23,6 +27,7 @@ const routeLabels = [
   ["/member/profile", "Profile"],
   ["/member", "Dashboard"],
   ["/notifications", "Notifications"],
+  ["/sessions", "Sessions & Classes"],
   ["/members", "Members"],
   ["/trainers", "Trainers"],
   ["/plans", "Membership Plans"],
