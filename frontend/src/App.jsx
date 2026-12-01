@@ -10,8 +10,6 @@ import Plans from "./pages/Plans";
 import Enrollments from "./pages/Enrollments";
 import Payments from "./pages/Payments";
 import Attendance from "./pages/Attendance";
-import Workouts from "./pages/Workouts";
-import DietPlans from "./pages/DietPlans";
 import TrainerDashboard from "./pages/trainer/TrainerDashboard";
 import TrainerMembers from "./pages/trainer/TrainerMembers";
 import TrainerWorkouts from "./pages/trainer/TrainerWorkouts";
@@ -46,8 +44,6 @@ export default function App() {
               <Route path="enrollments" element={<Enrollments />} />
               <Route path="payments" element={<Payments />} />
               <Route path="attendance" element={<Attendance />} />
-              <Route path="workouts" element={<Workouts />} />
-              <Route path="diets" element={<DietPlans />} />
               <Route path="sessions" element={<Sessions />} />
               <Route path="notifications" element={<Notifications />} />
               <Route path="reports" element={<Reports />} />

@@ -7,8 +7,6 @@ import '../shared/notifications_screen.dart';
 import '../shared/qr_kiosk_scanner.dart';
 import '../shared/sessions_screen.dart';
 import '../trainer/trainer_attendance.dart';
-import '../trainer/trainer_diets.dart';
-import '../trainer/trainer_workouts.dart';
 import 'admin_plans.dart';
 import 'admin_reports.dart';
 import 'admin_trainers.dart';
@@ -99,32 +97,6 @@ class AdminMoreScreen extends StatelessWidget {
                   Scaffold(
                     appBar: AppBar(title: const Text('Gym Attendance')),
                     body: const TrainerAttendanceScreen(),
-                  ),
-                ),
-              ),
-              const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.fitness_center_outlined, color: AppColors.amber),
-                title: const Text('All Workout Plans'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _open(
-                  context,
-                  Scaffold(
-                    appBar: AppBar(title: const Text('Workout Plans')),
-                    body: const TrainerWorkoutsScreen(),
-                  ),
-                ),
-              ),
-              const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.restaurant_menu_outlined, color: AppColors.primary),
-                title: const Text('All Diet Plans'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _open(
-                  context,
-                  Scaffold(
-                    appBar: AppBar(title: const Text('Diet Plans')),
-                    body: const TrainerDietsScreen(),
                   ),
                 ),
               ),

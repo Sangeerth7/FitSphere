@@ -35,8 +35,6 @@ const routeLabels = [
   ["/enrollments", "Enrollments"],
   ["/payments", "Payments"],
   ["/attendance", "Attendance"],
-  ["/workouts", "Workout Plans"],
-  ["/diets", "Diet Plans"],
 ];
 
 function pageLabel(pathname) {

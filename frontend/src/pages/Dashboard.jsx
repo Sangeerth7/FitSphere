@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   FiActivity,
+  FiBarChart2,
   FiCalendar,
   FiCreditCard,
   FiUsers,
@@ -24,8 +25,9 @@ const statConfig = [
 const quickLinks = [
   { label: "Review member profiles",   path: "/members",     icon: FiUsers },
   { label: "Check today's attendance", path: "/attendance",  icon: FiCalendar },
+  { label: "Classes & session slots",  path: "/sessions",    icon: FiCalendar },
   { label: "View enrollments",         path: "/enrollments", icon: FiCreditCard },
-  { label: "Manage workout plans",     path: "/workouts",    icon: FiActivity },
+  { label: "Reports & CSV exports",    path: "/reports",     icon: FiBarChart2 },
 ];
 
 function getGreeting() {
@@ -112,31 +114,31 @@ export default function Dashboard() {
                 <FiZap size={16} />
               </div>
               <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#14b8a6]">
-                FitSphere Intelligence
+                FitSphere Operations
               </p>
             </div>
 
             <h2 className="mt-4 font-display text-2xl font-bold leading-snug text-[#f0f4f8]">
-              Plans that keep members moving.
+              Run classes, check-ins, and revenue in one place.
             </h2>
             <p className="mt-3 max-w-lg text-sm leading-6 text-[#4d6075]">
-              Use the Workout Plans and Diet Plans modules to generate personalized
-              AI-powered recommendations from live member profiles — factoring in
-              goals, body metrics, and fitness level.
+              Schedule group sessions across trainers, track QR attendance logs, verify
+              payments, and export accounting-ready CSV reports while trainers manage
+              member workouts and nutrition.
             </p>
 
             <div className="mt-6 flex flex-wrap gap-3">
               <Link
-                to="/workouts"
+                to="/sessions"
                 className="inline-flex items-center gap-2 rounded-xl bg-[#14b8a6] px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-teal-900/30 transition hover:bg-[#0d9488]"
               >
-                <FiActivity size={15} /> Workout Plans
+                <FiCalendar size={15} /> Sessions & Classes
               </Link>
               <Link
-                to="/diets"
+                to="/reports"
                 className="inline-flex items-center gap-2 rounded-xl border border-[#1e2a3a] bg-[#141c26] px-4 py-2.5 text-sm font-semibold text-[#8fa3b8] transition hover:border-[#253347] hover:text-[#f0f4f8]"
               >
-                <FiZap size={15} /> Diet Plans
+                <FiBarChart2 size={15} /> Reports & CSV
               </Link>
             </div>
           </div>

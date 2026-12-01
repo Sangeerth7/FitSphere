@@ -9,8 +9,6 @@ import '../shared/notifications_screen.dart';
 import '../shared/qr_kiosk_scanner.dart';
 import '../shared/sessions_screen.dart';
 import '../trainer/trainer_attendance.dart';
-import '../trainer/trainer_diets.dart';
-import '../trainer/trainer_workouts.dart';
 import 'admin_plans.dart';
 import 'admin_reports.dart';
 import 'admin_trainers.dart';
@@ -229,32 +227,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 Scaffold(
                   appBar: AppBar(title: const Text('Gym Attendance')),
                   body: const TrainerAttendanceScreen(),
-                ),
-              ),
-            ),
-            _ModuleTile(
-              icon: Icons.fitness_center_outlined,
-              color: AppColors.amber,
-              bg: AppColors.amberBg,
-              title: 'Workouts & Split Generator',
-              subtitle: 'Oversee or generate AI/custom routines',
-              onTap: () => _pushScreen(
-                Scaffold(
-                  appBar: AppBar(title: const Text('All Workout Plans')),
-                  body: const TrainerWorkoutsScreen(),
-                ),
-              ),
-            ),
-            _ModuleTile(
-              icon: Icons.restaurant_menu_outlined,
-              color: AppColors.primary,
-              bg: AppColors.primaryLight,
-              title: 'Nutrition & Diet Plans',
-              subtitle: 'Oversee or generate member diet charts',
-              onTap: () => _pushScreen(
-                Scaffold(
-                  appBar: AppBar(title: const Text('All Diet Plans')),
-                  body: const TrainerDietsScreen(),
                 ),
               ),
             ),
