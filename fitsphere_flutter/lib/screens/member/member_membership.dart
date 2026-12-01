@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:razorpay_flutter/razorpay_flutter.dart';
 
 import '../../core/theme.dart';
 import '../../services/api_client.dart';
@@ -17,17 +19,117 @@ class _MemberMembershipScreenState extends State<MemberMembershipScreen> {
 
   bool _loading = true;
   bool _renewing = false;
+  bool _gatewayEnabled = false;
   int? _memberId;
   String? _error;
   String? _message;
   List<Map<String, dynamic>> _enrollments = [];
   List<Map<String, dynamic>> _payments = [];
   List<Map<String, dynamic>> _plans = [];
+  Razorpay? _razorpay;
 
   @override
   void initState() {
     super.initState();
+    if (!kIsWeb) {
+      _razorpay = Razorpay()
+        ..on(Razorpay.EVENT_PAYMENT_SUCCESS, _onRazorpaySuccess)
+        ..on(Razorpay.EVENT_PAYMENT_ERROR, _onRazorpayError)
+        ..on(Razorpay.EVENT_EXTERNAL_WALLET, (_) {});
+    }
     _loadData();
+  }
+
+  @override
+  void dispose() {
+    _razorpay?.clear();
+    super.dispose();
+  }
+
+  Future<void> _onRazorpaySuccess(PaymentSuccessResponse res) async {
+    if (!mounted) return;
+    setState(() {
+      _error = null;
+      _message = 'Verifying online payment...';
+    });
+    try {
+      await ApiClient.instance.dio.post(
+        'payments/verify-order/',
+        data: {
+          'razorpay_order_id': res.orderId ?? '',
+          'razorpay_payment_id': res.paymentId ?? '',
+          'razorpay_signature': res.signature ?? '',
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _message = 'Payment verified! Membership is now active & receipt issued.';
+      });
+      await _loadData();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _message = null;
+        _error = errorText(e, 'Online payment verification failed.');
+      });
+    }
+  }
+
+  void _onRazorpayError(PaymentFailureResponse res) {
+    if (!mounted) return;
+    setState(() {
+      _message = null;
+      _error = res.message?.isNotEmpty == true
+          ? 'Payment cancelled or failed: ${res.message}'
+          : 'Online payment was cancelled.';
+    });
+  }
+
+  Future<void> _startRazorpayCheckout({
+    required int enrollmentId,
+    double? amountInr,
+  }) async {
+    if (kIsWeb) {
+      setState(
+        () => _error =
+            'Razorpay native checkout runs on Android/iOS. Use Web browser checkout on the web dashboard, or submit Cash/UPI for admin approval.',
+      );
+      return;
+    }
+    setState(() {
+      _error = null;
+      _message = null;
+    });
+    try {
+      final payload = <String, dynamic>{'enrollment': enrollmentId};
+      if (amountInr != null && amountInr > 0) {
+        payload['amount'] = amountInr.toStringAsFixed(2);
+      }
+      final res = await ApiClient.instance.dio.post(
+        'payments/create-order/',
+        data: payload,
+      );
+      final order = Map<String, dynamic>.from(res.data as Map);
+      final prefill = Map<String, dynamic>.from(
+        (order['prefill'] as Map?) ?? const {},
+      );
+      _razorpay?.open({
+        'key': order['key_id'],
+        'order_id': order['order_id'],
+        'amount': order['amount'],
+        'currency': order['currency'] ?? 'INR',
+        'name': 'FitSphere Gym',
+        'description': (order['plan_name'] ?? 'Membership').toString(),
+        'prefill': {
+          'name': prefill['name'] ?? '',
+          'email': prefill['email'] ?? '',
+          'contact': prefill['contact'] ?? '',
+        },
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = errorText(e, 'Could not launch online checkout.'));
+    }
   }
 
   Future<void> _loadData() async {
@@ -44,9 +146,11 @@ class _MemberMembershipScreenState extends State<MemberMembershipScreen> {
         ApiClient.instance.fetchAll('payments/'),
         ApiClient.instance.fetchAll('plans/'),
         ApiClient.instance.dio.get('me/'),
+        ApiClient.instance.dio.get('payments/gateway-config/'),
       ]);
       if (!mounted) return;
       final meData = (results[3] as dynamic).data as Map<String, dynamic>? ?? {};
+      final gwData = (results[4] as dynamic).data as Map<String, dynamic>? ?? {};
       final memberMap = meData['member'] as Map<String, dynamic>?;
       setState(() {
         _enrollments = results[0] as List<Map<String, dynamic>>;
@@ -55,6 +159,7 @@ class _MemberMembershipScreenState extends State<MemberMembershipScreen> {
             .where((p) => p['active'] != false)
             .toList();
         _memberId = memberMap?['id'] is int ? memberMap!['id'] as int : _memberId;
+        _gatewayEnabled = gwData['enabled'] == true;
         _loading = false;
       });
     } catch (e) {
@@ -244,7 +349,49 @@ class _MemberMembershipScreenState extends State<MemberMembershipScreen> {
                     StatusBanner(message: modalError!, isError: true),
                   ],
                   const SizedBox(height: 18),
-                  ElevatedButton(
+                  if (!kIsWeb && _gatewayEnabled) ...[
+                    ElevatedButton.icon(
+                      onPressed: submitting
+                          ? null
+                          : () async {
+                              setSheetState(() {
+                                submitting = true;
+                                modalError = null;
+                              });
+                              try {
+                                final today = DateTime.now()
+                                    .toIso8601String()
+                                    .split('T')
+                                    .first;
+                                final enrRes = await ApiClient.instance.dio.post(
+                                  'enrollments/',
+                                  data: {
+                                    'member': _memberId,
+                                    'plan': plan['id'],
+                                    'start_date': today,
+                                  },
+                                );
+                                final enrId = enrRes.data['id'] as int;
+                                if (!ctx.mounted) return;
+                                Navigator.pop(ctx);
+                                await _loadData();
+                                await _startRazorpayCheckout(enrollmentId: enrId);
+                              } catch (e) {
+                                setSheetState(() {
+                                  submitting = false;
+                                  modalError = errorText(
+                                    e,
+                                    'Could not start online checkout.',
+                                  );
+                                });
+                              }
+                            },
+                      icon: const Icon(Icons.bolt),
+                      label: const Text('Pay Online Instantly (Razorpay)'),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  OutlinedButton(
                     onPressed: submitting
                         ? null
                         : () async {
@@ -292,12 +439,9 @@ class _MemberMembershipScreenState extends State<MemberMembershipScreen> {
                         ? const SizedBox(
                             height: 20,
                             width: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
+                            child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Text('Submit Enrollment & Payment'),
+                        : const Text('Submit Counter Payment (Admin Approval)'),
                   ),
                 ],
               ),
@@ -395,7 +539,24 @@ class _MemberMembershipScreenState extends State<MemberMembershipScreen> {
                     StatusBanner(message: modalError!, isError: true),
                   ],
                   const SizedBox(height: 18),
-                  ElevatedButton(
+                  if (!kIsWeb && _gatewayEnabled) ...[
+                    ElevatedButton.icon(
+                      onPressed: submitting
+                          ? null
+                          : () async {
+                              final parsedAmt = double.tryParse(amountCtrl.text.trim());
+                              Navigator.pop(ctx);
+                              await _startRazorpayCheckout(
+                                enrollmentId: enrollment['id'] as int,
+                                amountInr: parsedAmt,
+                              );
+                            },
+                      icon: const Icon(Icons.bolt),
+                      label: const Text('Pay Online Instantly (Razorpay)'),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  OutlinedButton(
                     onPressed: submitting
                         ? null
                         : () async {
@@ -432,12 +593,9 @@ class _MemberMembershipScreenState extends State<MemberMembershipScreen> {
                         ? const SizedBox(
                             height: 20,
                             width: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
+                            child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Text('Submit Payment'),
+                        : const Text('Submit Counter Payment (Pending Admin)'),
                   ),
                 ],
               ),

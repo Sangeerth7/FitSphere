@@ -33,23 +33,39 @@ export default function MemberMembership() {
   const [payEnrollment, setPayEnrollment] = useState(null);
   const [payAmount, setPayAmount] = useState("");
   const [payMethod, setPayMethod] = useState("upi");
+  const [gatewayConfig, setGatewayConfig] = useState({ enabled: false, key_id: "" });
   const [submitting, setSubmitting] = useState(false);
   const [receipt, setReceipt] = useState(null);
+
+  const loadRazorpayScript = () =>
+    new Promise((resolve) => {
+      if (typeof window !== "undefined" && window.Razorpay) {
+        resolve(true);
+        return;
+      }
+      const script = document.createElement("script");
+      script.src = "https://checkout.razorpay.com/v1/checkout.js";
+      script.onload = () => resolve(true);
+      script.onerror = () => resolve(false);
+      document.body.appendChild(script);
+    });
 
   const loadData = useCallback(async (showSpinner = false) => {
     if (showSpinner) setLoading(true);
     setError("");
     try {
-      const [enrollmentRows, paymentRows, planRows, meRes] = await Promise.all([
+      const [enrollmentRows, paymentRows, planRows, meRes, gwRes] = await Promise.all([
         fetchAll("enrollments/"),
         fetchAll("payments/"),
         fetchAll("plans/"),
         api.get("me/"),
+        api.get("payments/gateway-config/").catch(() => ({ data: { enabled: false, key_id: "" } })),
       ]);
       setEnrollments(enrollmentRows);
       setPayments(paymentRows);
       setPlans((planRows || []).filter((p) => p.active !== false));
       setMemberId(meRes.data?.member?.id || null);
+      setGatewayConfig(gwRes.data || { enabled: false, key_id: "" });
     } catch (err) {
       setError(errorText(err, "Membership details could not be loaded."));
     } finally {
@@ -93,6 +109,56 @@ export default function MemberMembership() {
       await loadData();
     } catch (err) {
       setError(errorText(err, "Unable to submit payment."));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRazorpayCheckout = async () => {
+    if (!payEnrollment) return;
+    setSubmitting(true);
+    setError("");
+    setSuccess("");
+    try {
+      const sdkLoaded = await loadRazorpayScript();
+      if (!sdkLoaded || !window.Razorpay) {
+        setError("Could not load Razorpay Checkout script. Check internet access.");
+        setSubmitting(false);
+        return;
+      }
+      const { data: order } = await api.post("payments/create-order/", {
+        enrollment: payEnrollment.id,
+        amount: payAmount ? Number(payAmount).toFixed(2) : undefined,
+      });
+      setPayOpen(false);
+      const rzp = new window.Razorpay({
+        key: order.key_id,
+        order_id: order.order_id,
+        amount: order.amount,
+        currency: order.currency || "INR",
+        name: "FitSphere Gym",
+        description: order.plan_name || "Membership Payment",
+        prefill: order.prefill || {},
+        handler: async (response) => {
+          try {
+            await api.post("payments/verify-order/", {
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+            });
+            setSuccess("Online payment verified! Membership is now active.");
+            await loadData();
+          } catch (err) {
+            setError(errorText(err, "Payment verification failed."));
+          }
+        },
+        modal: {
+          ondismiss: () => setError("Online checkout was cancelled."),
+        },
+      });
+      rzp.open();
+    } catch (err) {
+      setError(errorText(err, "Could not start Razorpay checkout."));
     } finally {
       setSubmitting(false);
     }
@@ -272,9 +338,16 @@ export default function MemberMembership() {
               <option value="card">Card</option>
               <option value="cash">Cash</option>
             </SelectField>
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
               <Button type="button" variant="secondary" onClick={() => setPayOpen(false)}>Cancel</Button>
-              <Button type="submit" loading={submitting}>Submit</Button>
+              {gatewayConfig?.enabled && (
+                <Button type="button" onClick={handleRazorpayCheckout} loading={submitting}>
+                  Pay Online (Razorpay)
+                </Button>
+              )}
+              <Button type="submit" variant={gatewayConfig?.enabled ? "secondary" : "primary"} loading={submitting}>
+                Submit Counter Payment
+              </Button>
             </div>
           </form>
         </Modal>
