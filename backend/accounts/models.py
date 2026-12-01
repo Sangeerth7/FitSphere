@@ -749,3 +749,47 @@ class CoachMessage(models.Model):
     def __str__(self):
         return f"{self.sender.username}: {self.body[:40]}"
 
+
+class WorkoutTemplate(models.Model):
+    title = models.CharField(max_length=120)
+    goal = models.CharField(max_length=50, default="general_fitness")
+    fitness_level = models.CharField(max_length=20, default="beginner")
+    description = models.TextField(blank=True, default="")
+    exercises = models.JSONField(default=list, blank=True)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="workout_templates",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return self.title
+
+
+class DietTemplate(models.Model):
+    name = models.CharField(max_length=120)
+    goal = models.CharField(max_length=50, default="general_fitness")
+    calories_target = models.PositiveIntegerField(default=2200)
+    description = models.TextField(blank=True, default="")
+    meals = models.JSONField(default=list, blank=True)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="diet_templates",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return self.name
+

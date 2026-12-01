@@ -17,6 +17,7 @@ from .models import (
     CoachMessage,
     DietMeal,
     DietPlan,
+    DietTemplate,
     Exercise,
     GymSession,
     Member,
@@ -29,6 +30,7 @@ from .models import (
     Trainer,
     User,
     WorkoutPlan,
+    WorkoutTemplate,
 )
 from .services.membership import get_active_enrollment, sync_expired_enrollments
 
@@ -909,3 +911,41 @@ class CoachMessageSerializer(serializers.ModelSerializer):
         if not cleaned:
             raise serializers.ValidationError("Message body cannot be empty.")
         return cleaned
+
+
+class WorkoutTemplateSerializer(serializers.ModelSerializer):
+    created_by_name = serializers.CharField(source="created_by.username", read_only=True)
+
+    class Meta:
+        model = WorkoutTemplate
+        fields = [
+            "id",
+            "title",
+            "goal",
+            "fitness_level",
+            "description",
+            "exercises",
+            "created_by",
+            "created_by_name",
+            "created_at",
+        ]
+        read_only_fields = ["created_by", "created_at"]
+
+
+class DietTemplateSerializer(serializers.ModelSerializer):
+    created_by_name = serializers.CharField(source="created_by.username", read_only=True)
+
+    class Meta:
+        model = DietTemplate
+        fields = [
+            "id",
+            "name",
+            "goal",
+            "calories_target",
+            "description",
+            "meals",
+            "created_by",
+            "created_by_name",
+            "created_at",
+        ]
+        read_only_fields = ["created_by", "created_at"]

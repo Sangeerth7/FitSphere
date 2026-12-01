@@ -1743,6 +1743,103 @@ class RazorpayGatewayTests(TestCase):
 		self.assertTrue(wh_res.data["received"])
 
 
+class TemplatesAndReportsTests(TestCase):
+	def setUp(self):
+		User = get_user_model()
+		self.client = APIClient()
+		self.admin_user = User.objects.create_user(
+			username="rep-admin", password="StrongPassword123!", role="admin"
+		)
+		self.trainer_user = User.objects.create_user(
+			username="rep-trainer", password="StrongPassword123!", role="trainer"
+		)
+		self.trainer = Trainer.objects.create(
+			user=self.trainer_user,
+			specialization="Powerlifting",
+			qualification="CSCS",
+			experience=5,
+			salary="40000.00",
+		)
+		self.member_user = User.objects.create_user(
+			username="rep-member", password="StrongPassword123!", role="member"
+		)
+		self.member = Member.objects.create(user=self.member_user, assigned_trainer=self.trainer)
+		self.plan = MembershipPlan.objects.create(
+			name="Silver Report", tier="silver", price="1000.00", duration_months=1, active=True
+		)
+		self.enrollment = MembershipEnrollment.objects.create(
+			member=self.member,
+			plan=self.plan,
+			start_date=timezone.localdate(),
+			end_date=timezone.localdate() + timedelta(days=30),
+			status="pending_payment",
+		)
+		Payment.objects.create(
+			enrollment=self.enrollment,
+			amount=self.enrollment.total_amount,
+			payment_method="upi",
+			status="paid",
+		)
+
+	def test_workout_and_diet_templates_clone_and_apply_to_member(self):
+		self.client.force_authenticate(user=self.trainer_user)
+		wt_res = self.client.post(
+			"/api/accounts/workout-templates/",
+			{
+				"title": "Push Pull Legs Foundation",
+				"goal": "muscle_gain",
+				"fitness_level": "intermediate",
+				"exercises": [
+					{"name": "Incline Dumbbell Press", "sets": 4, "reps": 10, "rest_seconds": 90, "notes": "Day 1 (Monday - Push): Control eccentric"}
+				],
+			},
+			format="json",
+		)
+		self.assertEqual(wt_res.status_code, 201)
+		apply_wt = self.client.post(
+			f"/api/accounts/workout-templates/{wt_res.data['id']}/apply/",
+			{"member": self.member.id},
+			format="json",
+		)
+		self.assertEqual(apply_wt.status_code, 201)
+		self.assertEqual(len(apply_wt.data["exercises"]), 1)
+
+		dt_res = self.client.post(
+			"/api/accounts/diet-templates/",
+			{
+				"name": "Lean Protein Cut",
+				"goal": "weight_loss",
+				"calories_target": 1900,
+				"meals": [{"meal_type": "breakfast", "food": "Egg Whites & Oats", "quantity": "200g", "notes": "High protein"}],
+			},
+			format="json",
+		)
+		self.assertEqual(dt_res.status_code, 201)
+		apply_dt = self.client.post(
+			f"/api/accounts/diet-templates/{dt_res.data['id']}/apply/",
+			{"member": self.member.id},
+			format="json",
+		)
+		self.assertEqual(apply_dt.status_code, 201)
+		self.assertEqual(len(apply_dt.data["meals"]), 1)
+
+	def test_admin_reports_summary_and_csv_export(self):
+		self.client.force_authenticate(user=self.member_user)
+		self.assertEqual(self.client.get("/api/accounts/reports/summary/").status_code, 403)
+
+		self.client.force_authenticate(user=self.admin_user)
+		summary = self.client.get("/api/accounts/reports/summary/")
+		self.assertEqual(summary.status_code, 200)
+		self.assertEqual(summary.data["revenue"]["total_collected"], "1180.00")
+		self.assertEqual(summary.data["memberships"]["active"], 1)
+
+		csv_res = self.client.get("/api/accounts/reports/export/?type=payments")
+		self.assertEqual(csv_res.status_code, 200)
+		self.assertIn("text/csv", csv_res["Content-Type"])
+		self.assertIn(b"rep-member", csv_res.content)
+
+
+
 
 
 

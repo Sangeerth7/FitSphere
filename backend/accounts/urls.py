@@ -3,11 +3,14 @@ from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from .views import (
+    AdminReportsExportView,
+    AdminReportsSummaryView,
     AnnouncementViewSet,
     AttendanceViewSet,
     ChangePasswordView,
     CoachMessageViewSet,
     DietPlanViewSet,
+    DietTemplateViewSet,
     ExerciseViewSet,
     GenerateDietPlanView,
     GenerateWorkoutPlanView,
@@ -27,6 +30,7 @@ from .views import (
     TrainerDetailView,
     TrainerListCreateView,
     WorkoutPlanViewSet,
+    WorkoutTemplateViewSet,
 )
 
 router = DefaultRouter()
@@ -44,6 +48,8 @@ router.register(r"announcements", AnnouncementViewSet, basename="announcements")
 router.register(r"sessions", GymSessionViewSet, basename="sessions")
 router.register(r"bookings", SessionBookingViewSet, basename="bookings")
 router.register(r"coach-messages", CoachMessageViewSet, basename="coach-messages")
+router.register(r"workout-templates", WorkoutTemplateViewSet, basename="workout-templates")
+router.register(r"diet-templates", DietTemplateViewSet, basename="diet-templates")
 
 urlpatterns = [
     path("register/", RegisterView.as_view(), name="register"),
@@ -53,6 +59,8 @@ urlpatterns = [
     path("password-reset/", PasswordResetRequestView.as_view(), name="password-reset"),
     path("password-reset/confirm/", PasswordResetConfirmView.as_view(), name="password-reset-confirm"),
     path("me/", MeView.as_view(), name="me"),
+    path("reports/summary/", AdminReportsSummaryView.as_view(), name="reports-summary"),
+    path("reports/export/", AdminReportsExportView.as_view(), name="reports-export"),
 
     # Generate personalized plans
     path(

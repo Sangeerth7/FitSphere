@@ -1,3 +1,4 @@
+import csv
 from datetime import datetime, timedelta
 from decimal import Decimal
 import uuid
@@ -8,6 +9,8 @@ from django.contrib.auth.tokens import default_token_generator
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.mail import send_mail
 from django.db import transaction
+from django.db.models import Sum
+from django.http import HttpResponse
 from django.utils import timezone
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
@@ -24,7 +27,9 @@ from .models import (
     Announcement,
     Attendance,
     CoachMessage,
+    DietMeal,
     DietPlan,
+    DietTemplate,
     Exercise,
     GymSession,
     Member,
@@ -37,6 +42,7 @@ from .models import (
     Trainer,
     User,
     WorkoutPlan,
+    WorkoutTemplate,
 )
 from .permissions import IsAdmin, IsAdminOrTrainer
 from .serializers import (
@@ -44,6 +50,7 @@ from .serializers import (
     AttendanceSerializer,
     CoachMessageSerializer,
     DietPlanSerializer,
+    DietTemplateSerializer,
     ExerciseSerializer,
     GymSessionSerializer,
     LoginSerializer,
@@ -60,6 +67,7 @@ from .serializers import (
     SessionBookingSerializer,
     TrainerSerializer,
     WorkoutPlanSerializer,
+    WorkoutTemplateSerializer,
     record_progress_snapshot,
 )
 from .services.ai_recommender import recommend_diet_with_ai, recommend_workout_with_ai
@@ -1644,3 +1652,207 @@ class CoachMessageViewSet(viewsets.ModelViewSet):
             ).exclude(sender=user).update(is_read=True)
             return Response({"marked_read": updated})
         return Response({"marked_read": 0})
+
+
+class WorkoutTemplateViewSet(viewsets.ModelViewSet):
+    serializer_class = WorkoutTemplateSerializer
+    permission_classes = [IsAdminOrTrainer]
+    queryset = WorkoutTemplate.objects.select_related("created_by").all()
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+
+    @action(detail=True, methods=["post"], url_path="apply")
+    def apply_template(self, request, pk=None):
+        template = self.get_object()
+        member_id = request.data.get("member") or request.data.get("member_id")
+        if not member_id:
+            raise ValidationError({"member": "Select a member to apply this workout template."})
+        member = Member.objects.select_related("user").filter(id=member_id, is_active=True).first()
+        if member is None:
+            raise ValidationError({"member": "Active member not found."})
+
+        trainer = None
+        if request.user.role == "trainer":
+            trainer = _related(request.user, "trainer_profile")
+            if trainer is None or member.assigned_trainer_id != trainer.id:
+                raise PermissionDenied("You can only apply workout templates to your assigned members.")
+
+        with transaction.atomic():
+            plan = WorkoutPlan.objects.create(
+                member=member,
+                trainer=trainer,
+                title=template.title,
+                description=template.description or f"Applied from template: {template.title}",
+            )
+            items = [
+                Exercise(
+                    workout=plan,
+                    name=str(ex.get("name") or "Exercise").strip(),
+                    sets=max(1, int(ex.get("sets") or 3)),
+                    reps=max(1, int(ex.get("reps") or 10)),
+                    rest_seconds=max(0, int(ex.get("rest_seconds") or 60)),
+                    notes=str(ex.get("notes") or "").strip(),
+                )
+                for ex in (template.exercises or [])
+                if str(ex.get("name") or "").strip()
+            ]
+            if items:
+                Exercise.objects.bulk_create(items)
+
+        create_notification(
+            member.user,
+            category="workout",
+            title="New Workout Plan Assigned",
+            message=f'Your coach applied workout template "{plan.title}".',
+        )
+        return Response(WorkoutPlanSerializer(plan).data, status=status.HTTP_201_CREATED)
+
+
+class DietTemplateViewSet(viewsets.ModelViewSet):
+    serializer_class = DietTemplateSerializer
+    permission_classes = [IsAdminOrTrainer]
+    queryset = DietTemplate.objects.select_related("created_by").all()
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+
+    @action(detail=True, methods=["post"], url_path="apply")
+    def apply_template(self, request, pk=None):
+        template = self.get_object()
+        member_id = request.data.get("member") or request.data.get("member_id")
+        if not member_id:
+            raise ValidationError({"member": "Select a member to apply this diet template."})
+        member = Member.objects.select_related("user").filter(id=member_id, is_active=True).first()
+        if member is None:
+            raise ValidationError({"member": "Active member not found."})
+
+        if request.user.role == "trainer" and not _trainer_owns_member(request.user, member):
+            raise PermissionDenied("You can only apply diet templates to your assigned members.")
+
+        with transaction.atomic():
+            plan = DietPlan.objects.create(
+                member=member,
+                name=template.name,
+                goal=template.goal,
+                calories_target=template.calories_target,
+                description=template.description or f"Applied from template: {template.name}",
+            )
+            meals = [
+                DietMeal(
+                    diet_plan=plan,
+                    meal_type=str(m.get("meal_type") or "lunch"),
+                    food=str(m.get("food") or "Meal").strip(),
+                    quantity=str(m.get("quantity") or "1 serving"),
+                    notes=str(m.get("notes") or "").strip(),
+                )
+                for m in (template.meals or [])
+                if str(m.get("food") or "").strip()
+            ]
+            if meals:
+                DietMeal.objects.bulk_create(meals)
+
+        create_notification(
+            member.user,
+            category="diet",
+            title="New Diet Plan Assigned",
+            message=f'Your nutrition template "{plan.name}" is now available.',
+        )
+        return Response(DietPlanSerializer(plan).data, status=status.HTTP_201_CREATED)
+
+
+class AdminReportsSummaryView(APIView):
+    permission_classes = [IsAdmin]
+
+    def get(self, request):
+        today = timezone.localdate()
+        sync_expired_enrollments(today=today)
+
+        paid_qs = Payment.objects.filter(status="paid")
+        pending_qs = Payment.objects.filter(status="pending")
+        total_collected = paid_qs.aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+        total_pending = pending_qs.aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+
+        by_method = {}
+        for row in paid_qs.values("payment_method").annotate(total=Sum("amount")):
+            by_method[row["payment_method"]] = str((row["total"] or Decimal("0.00")).quantize(Decimal("0.01")))
+
+        enrollments = MembershipEnrollment.objects.select_related("plan").all()
+        status_counts = {"active": 0, "pending_payment": 0, "expired": 0, "cancelled": 0}
+        plan_map = {}
+        expiring_soon = 0
+        for e in enrollments:
+            status_counts[e.status] = status_counts.get(e.status, 0) + 1
+            if e.status == "active" and today <= e.end_date <= today + timedelta(days=7):
+                expiring_soon += 1
+            entry = plan_map.setdefault(
+                e.plan.name,
+                {"plan": e.plan.name, "tier": e.plan.tier, "enrollments": 0, "revenue": Decimal("0.00")},
+            )
+            entry["enrollments"] += 1
+            entry["revenue"] += e.paid_amount
+
+        plan_breakdown = [
+            {**v, "revenue": str(v["revenue"].quantize(Decimal("0.01")))}
+            for v in plan_map.values()
+        ]
+
+        attendance_30d = Attendance.objects.filter(
+            date__gte=today - timedelta(days=30), status="present"
+        ).count()
+
+        return Response({
+            "generated_on": str(today),
+            "revenue": {
+                "total_collected": str(Decimal(total_collected).quantize(Decimal("0.01"))),
+                "total_pending": str(Decimal(total_pending).quantize(Decimal("0.01"))),
+                "paid_count": paid_qs.count(),
+                "by_method": by_method,
+            },
+            "memberships": {
+                **status_counts,
+                "expiring_in_7_days": expiring_soon,
+                "plan_breakdown": plan_breakdown,
+            },
+            "operations": {
+                "active_members": Member.objects.filter(is_active=True).count(),
+                "active_trainers": Trainer.objects.count(),
+                "attendance_present_30d": attendance_30d,
+                "upcoming_sessions": GymSession.objects.filter(date__gte=today, status="scheduled").count(),
+                "total_bookings": SessionBooking.objects.filter(status__in=["booked", "attended"]).count(),
+            },
+        })
+
+
+class AdminReportsExportView(APIView):
+    permission_classes = [IsAdmin]
+
+    def get(self, request):
+        report_type = (request.query_params.get("type") or "payments").strip().lower()
+        response = HttpResponse(content_type="text/csv")
+        response["Content-Disposition"] = f'attachment; filename="fitsphere_{report_type}_report.csv"'
+        writer = csv.writer(response)
+
+        if report_type == "enrollments":
+            writer.writerow(["ID", "Member", "Plan", "Tier", "Start Date", "End Date", "Status", "Subtotal", "Discount", "GST", "Total", "Paid", "Due"])
+            for e in MembershipEnrollment.objects.select_related("member__user", "plan").all():
+                writer.writerow([
+                    e.id, e.member.user.username, e.plan.name, e.plan.tier,
+                    e.start_date, e.end_date, e.status,
+                    e.subtotal_amount, e.discount_amount, e.gst_amount,
+                    e.total_amount, e.paid_amount, e.due_amount,
+                ])
+        elif report_type == "attendance":
+            writer.writerow(["ID", "Member", "Date", "Check In", "Check Out", "Status"])
+            for a in Attendance.objects.select_related("member__user").order_by("-date", "-id"):
+                writer.writerow([a.id, a.member.user.username, a.date, a.check_in, a.check_out or "", a.status])
+        else:
+            writer.writerow(["Receipt", "Transaction ID", "Member", "Plan", "Amount", "Method", "Status", "Payment Date", "Gateway Order"])
+            for p in Payment.objects.select_related("enrollment__member__user", "enrollment__plan").order_by("-created_at"):
+                writer.writerow([
+                    p.receipt_number or "", p.transaction_id or "",
+                    p.enrollment.member.user.username, p.enrollment.plan.name,
+                    p.amount, p.payment_method, p.status, p.payment_date,
+                    p.gateway_order_id or "",
+                ])
+        return response

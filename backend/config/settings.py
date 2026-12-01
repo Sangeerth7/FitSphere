@@ -36,7 +36,10 @@ RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "").strip()
 RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET", "").strip()
 RAZORPAY_WEBHOOK_SECRET = os.getenv("RAZORPAY_WEBHOOK_SECRET", "").strip()
 
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "10.0.2.2", "192.168.1.5", "192.168.1.6"] + (
+_extra_hosts = [
+    h.strip() for h in os.getenv("ALLOWED_HOSTS", "").split(",") if h.strip()
+]
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", "10.0.2.2", "192.168.1.5", "192.168.1.6"] + _extra_hosts + (
     ["*"] if DEBUG else []
 )
 
@@ -68,9 +71,12 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
+_extra_cors = [
+    o.strip() for o in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",") if o.strip()
+]
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173",
-]
+] + _extra_cors
 
 
 ROOT_URLCONF = 'config.urls'
