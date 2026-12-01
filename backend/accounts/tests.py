@@ -1352,7 +1352,8 @@ class QRCheckInTests(TestCase):
 
 		# Entry scan checks member1 in
 		ist = zoneinfo.ZoneInfo("Asia/Kolkata")
-		enter_dt = datetime(2026, 11, 29, 7, 15, 0, tzinfo=ist)
+		today = timezone.localdate()
+		enter_dt = datetime(today.year, today.month, today.day, 7, 15, 0, tzinfo=ist)
 		with patch("django.utils.timezone.now", return_value=enter_dt.astimezone(zoneinfo.ZoneInfo("UTC"))):
 			entry_res = self.client.post(
 				"/api/accounts/attendance/qr-scan/",
@@ -1365,7 +1366,7 @@ class QRCheckInTests(TestCase):
 		self.assertEqual(entry_res.data["attendance"]["check_in"], "07:15:00")
 
 		# Rapid re-scan within 60 seconds returns cooldown instead of instant check-out
-		fast_rescan_dt = datetime(2026, 11, 29, 7, 15, 20, tzinfo=ist)
+		fast_rescan_dt = datetime(today.year, today.month, today.day, 7, 15, 20, tzinfo=ist)
 		with patch("django.utils.timezone.now", return_value=fast_rescan_dt.astimezone(zoneinfo.ZoneInfo("UTC"))):
 			cool_res = self.client.post(
 				"/api/accounts/attendance/qr-scan/",
@@ -1378,7 +1379,7 @@ class QRCheckInTests(TestCase):
 		self.assertIsNone(att.check_out)
 
 		# Exit scan after workout checks member1 out
-		exit_dt = datetime(2026, 11, 29, 8, 45, 0, tzinfo=ist)
+		exit_dt = datetime(today.year, today.month, today.day, 8, 45, 0, tzinfo=ist)
 		with patch("django.utils.timezone.now", return_value=exit_dt.astimezone(zoneinfo.ZoneInfo("UTC"))):
 			exit_res = self.client.post(
 				"/api/accounts/attendance/qr-scan/",
@@ -1390,7 +1391,7 @@ class QRCheckInTests(TestCase):
 		self.assertEqual(exit_res.data["attendance"]["check_out"], "08:45:00")
 
 		# Scanning a third time same day tells desk session is already complete
-		third_dt = datetime(2026, 11, 29, 9, 0, 0, tzinfo=ist)
+		third_dt = datetime(today.year, today.month, today.day, 9, 0, 0, tzinfo=ist)
 		with patch("django.utils.timezone.now", return_value=third_dt.astimezone(zoneinfo.ZoneInfo("UTC"))):
 			third_res = self.client.post(
 				"/api/accounts/attendance/qr-scan/",
@@ -1398,5 +1399,94 @@ class QRCheckInTests(TestCase):
 				format="json",
 			)
 		self.assertEqual(third_res.status_code, 400)
+
+
+class NotificationAndAnnouncementTests(TestCase):
+	def setUp(self):
+		User = get_user_model()
+		self.client = APIClient()
+		self.admin_user = User.objects.create_user(
+			username="notif-admin", password="StrongPassword123!", role="admin"
+		)
+		self.trainer_user = User.objects.create_user(
+			username="notif-trainer", password="StrongPassword123!", role="trainer"
+		)
+		self.trainer = Trainer.objects.create(
+			user=self.trainer_user,
+			specialization="Mobility",
+			qualification="ACE",
+			experience=2,
+			salary="25000.00",
+		)
+		self.member_user = User.objects.create_user(
+			username="notif-member", password="StrongPassword123!", role="member"
+		)
+		self.member = Member.objects.create(user=self.member_user)
+		self.plan = MembershipPlan.objects.create(
+			name="Platinum Notify", tier="platinum", price="5000.00", duration_months=1, active=True
+		)
+
+	def test_admin_broadcast_announcement_scoped_by_audience(self):
+		self.client.force_authenticate(user=self.member_user)
+		forbidden = self.client.post(
+			"/api/accounts/announcements/",
+			{"title": "Illegal", "message": "Members cannot broadcast", "audience": "all"},
+			format="json",
+		)
+		self.assertEqual(forbidden.status_code, 403)
+
+		self.client.force_authenticate(user=self.admin_user)
+		ann_res = self.client.post(
+			"/api/accounts/announcements/",
+			{"title": "Sunday Bootcamp", "message": "7 AM open turf session!", "audience": "members"},
+			format="json",
+		)
+		self.assertEqual(ann_res.status_code, 201)
+
+		self.client.force_authenticate(user=self.member_user)
+		m_count = self.client.get("/api/accounts/notifications/unread-count/")
+		self.assertEqual(m_count.data["unread_count"], 1)
+		m_ann = self.client.get("/api/accounts/announcements/")
+		self.assertEqual(len(m_ann.data["results"]), 1)
+
+		self.client.force_authenticate(user=self.trainer_user)
+		t_count = self.client.get("/api/accounts/notifications/unread-count/")
+		self.assertEqual(t_count.data["unread_count"], 0)
+		t_ann = self.client.get("/api/accounts/announcements/")
+		self.assertEqual(len(t_ann.data["results"]), 0)
+
+	def test_expiry_reminders_are_idempotent_and_event_hooks_fire(self):
+		today = timezone.localdate()
+		MembershipEnrollment.objects.create(
+			member=self.member,
+			plan=self.plan,
+			start_date=today - timedelta(days=25),
+			end_date=today + timedelta(days=5),
+			status="active",
+		)
+
+		call_command("expire_memberships")
+		call_command("expire_memberships")
+
+		self.client.force_authenticate(user=self.member_user)
+		list_res = self.client.get("/api/accounts/notifications/")
+		self.assertEqual(list_res.status_code, 200)
+		reminders = [n for n in list_res.data["results"] if n["category"] == "expiry_reminder"]
+		self.assertEqual(len(reminders), 1)
+		self.assertIn("Expires in 5 Days", reminders[0]["title"])
+
+		# Trainer assignment fires notification
+		self.client.force_authenticate(user=self.admin_user)
+		self.client.post(
+			f"/api/accounts/members/{self.member.id}/assign-trainer/",
+			{"trainer_id": self.trainer.id},
+			format="json",
+		)
+
+		self.client.force_authenticate(user=self.member_user)
+		self.assertEqual(self.client.get("/api/accounts/notifications/unread-count/").data["unread_count"], 2)
+		self.client.post("/api/accounts/notifications/mark-all-read/")
+		self.assertEqual(self.client.get("/api/accounts/notifications/unread-count/").data["unread_count"], 0)
+
 
 

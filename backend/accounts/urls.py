@@ -3,6 +3,7 @@ from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from .views import (
+    AnnouncementViewSet,
     AttendanceViewSet,
     ChangePasswordView,
     DietPlanViewSet,
@@ -14,6 +15,7 @@ from .views import (
     MemberViewSet,
     MembershipEnrollmentViewSet,
     MembershipPlanViewSet,
+    NotificationViewSet,
     PasswordResetConfirmView,
     PasswordResetRequestView,
     PaymentViewSet,
@@ -34,6 +36,8 @@ router.register(r"workouts", WorkoutPlanViewSet, basename="workouts")
 router.register(r"attendance", AttendanceViewSet, basename="attendance")
 router.register(r"diet-plans", DietPlanViewSet, basename="diet-plans")
 router.register(r"progress", ProgressLogViewSet, basename="progress")
+router.register(r"notifications", NotificationViewSet, basename="notifications")
+router.register(r"announcements", AnnouncementViewSet, basename="announcements")
 
 urlpatterns = [
     path("register/", RegisterView.as_view(), name="register"),

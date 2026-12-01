@@ -12,6 +12,7 @@ from django.utils.http import urlsafe_base64_decode
 from rest_framework import serializers
 
 from .models import (
+    Announcement,
     Attendance,
     DietMeal,
     DietPlan,
@@ -19,6 +20,7 @@ from .models import (
     Member,
     MembershipEnrollment,
     MembershipPlan,
+    Notification,
     Payment,
     ProgressLog,
     Trainer,
@@ -737,3 +739,34 @@ class ProgressLogSerializer(serializers.ModelSerializer):
             "created_at",
         ]
         read_only_fields = ["bmi", "recorded_by", "created_at"]
+
+
+class AnnouncementSerializer(serializers.ModelSerializer):
+    created_by_name = serializers.CharField(source="created_by.username", read_only=True)
+
+    class Meta:
+        model = Announcement
+        fields = [
+            "id",
+            "title",
+            "message",
+            "audience",
+            "created_by",
+            "created_by_name",
+            "created_at",
+        ]
+        read_only_fields = ["created_by", "created_at"]
+
+
+class NotificationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Notification
+        fields = [
+            "id",
+            "category",
+            "title",
+            "message",
+            "is_read",
+            "created_at",
+        ]
+        read_only_fields = ["category", "title", "message", "created_at"]

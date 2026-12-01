@@ -562,3 +562,60 @@ class ProgressLog(models.Model):
 
     def __str__(self):
         return f"{self.member.user.username} - {self.recorded_at} ({self.weight} kg)"
+
+
+class Announcement(models.Model):
+    AUDIENCE_CHOICES = [
+        ("all", "Everyone"),
+        ("members", "Members Only"),
+        ("trainers", "Trainers Only"),
+    ]
+
+    title = models.CharField(max_length=160)
+    message = models.TextField()
+    audience = models.CharField(max_length=20, choices=AUDIENCE_CHOICES, default="all")
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_announcements",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"[{self.audience}] {self.title}"
+
+
+class Notification(models.Model):
+    CATEGORY_CHOICES = [
+        ("expiry_reminder", "Membership Expiry"),
+        ("membership_expired", "Membership Expired"),
+        ("payment", "Payment & Billing"),
+        ("workout", "Workout Plan"),
+        ("diet", "Diet Plan"),
+        ("trainer", "Trainer Assignment"),
+        ("announcement", "Announcement"),
+        ("system", "System"),
+    ]
+
+    recipient = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="notifications",
+    )
+    category = models.CharField(max_length=30, choices=CATEGORY_CHOICES, default="system")
+    title = models.CharField(max_length=160)
+    message = models.TextField()
+    is_read = models.BooleanField(default=False)
+    dedupe_key = models.CharField(max_length=120, blank=True, default="", db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"{self.recipient.username}: {self.title}"

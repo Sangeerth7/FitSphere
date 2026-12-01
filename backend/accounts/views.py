@@ -20,12 +20,14 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import (
+    Announcement,
     Attendance,
     DietPlan,
     Exercise,
     Member,
     MembershipEnrollment,
     MembershipPlan,
+    Notification,
     Payment,
     ProgressLog,
     Trainer,
@@ -34,6 +36,7 @@ from .models import (
 )
 from .permissions import IsAdmin, IsAdminOrTrainer
 from .serializers import (
+    AnnouncementSerializer,
     AttendanceSerializer,
     DietPlanSerializer,
     ExerciseSerializer,
@@ -41,6 +44,7 @@ from .serializers import (
     MemberSerializer,
     MembershipEnrollmentSerializer,
     MembershipPlanSerializer,
+    NotificationSerializer,
     PasswordChangeSerializer,
     PasswordResetConfirmSerializer,
     PasswordResetRequestSerializer,
@@ -53,6 +57,11 @@ from .serializers import (
 )
 from .services.ai_recommender import recommend_diet_with_ai, recommend_workout_with_ai
 from .services.membership import get_active_enrollment, sync_expired_enrollments
+from .services.notifications import (
+    broadcast_announcement,
+    create_notification,
+    generate_expiry_reminders,
+)
 
 
 def _related(user, name):
@@ -88,7 +97,7 @@ class LoginView(APIView):
         refresh = RefreshToken.for_user(user)
         member = _related(user, "member_profile")
         if member is not None:
-            sync_expired_enrollments(member=member)
+            generate_expiry_reminders(member=member)
         trainer = _related(user, "trainer_profile")
 
         return Response({
@@ -213,7 +222,7 @@ class MeView(APIView):
         member = _related(user, "member_profile")
         trainer = _related(user, "trainer_profile")
         if member is not None:
-            sync_expired_enrollments(member=member)
+            generate_expiry_reminders(member=member)
         return {
             "id": user.id,
             "username": user.username,
@@ -288,6 +297,19 @@ class MemberViewSet(viewsets.ModelViewSet):
             except Trainer.DoesNotExist:
                 raise ValidationError({"trainer_id": "Trainer not found."})
         member.save(update_fields=["assigned_trainer"])
+        if member.assigned_trainer is not None:
+            create_notification(
+                member.user,
+                category="trainer",
+                title="Trainer Assigned",
+                message=f"Coach {member.assigned_trainer.user.username} is now your assigned trainer.",
+            )
+            create_notification(
+                member.assigned_trainer.user,
+                category="trainer",
+                title="New Member Assigned",
+                message=f"Member {member.user.username} has been assigned to your coaching roster.",
+            )
         return Response(self.get_serializer(member).data)
 
     @action(detail=True, methods=["post"], url_path="regenerate-qr", permission_classes=[IsAuthenticated])
@@ -474,6 +496,15 @@ class PaymentViewSet(viewsets.ModelViewSet):
         if request.data.get("notes"):
             payment.notes = str(request.data["notes"]).strip()
         payment.save()
+        create_notification(
+            payment.enrollment.member.user,
+            category="payment",
+            title="Payment Approved",
+            message=(
+                f"Your ₹{payment.amount} payment for {payment.enrollment.plan.name} is verified. "
+                f"Receipt: {payment.receipt_number}."
+            ),
+        )
         return Response(self.get_serializer(payment).data)
 
     @action(detail=True, methods=["get"], url_path="receipt")
@@ -572,9 +603,15 @@ class WorkoutPlanViewSet(viewsets.ModelViewSet):
                 raise PermissionDenied("This account has no trainer profile yet.")
             if member.assigned_trainer_id != trainer.id:
                 raise PermissionDenied("You can only create workout plans for your assigned members.")
-            serializer.save(trainer=trainer)
-            return
-        serializer.save()
+            plan = serializer.save(trainer=trainer)
+        else:
+            plan = serializer.save()
+        create_notification(
+            plan.member.user,
+            category="workout",
+            title="New Workout Plan Assigned",
+            message=f'Your workout routine "{plan.title}" is now ready in My Workout.',
+        )
 
     def perform_update(self, serializer):
         user = self.request.user
@@ -791,7 +828,13 @@ class DietPlanViewSet(viewsets.ModelViewSet):
             self.request.user, serializer.validated_data["member"]
         ):
             raise PermissionDenied("You can only create diet plans for your assigned members.")
-        serializer.save()
+        plan = serializer.save()
+        create_notification(
+            plan.member.user,
+            category="diet",
+            title="New Diet Plan Assigned",
+            message=f'Your nutrition plan "{plan.name}" is now available in My Diet.',
+        )
 
     def perform_update(self, serializer):
         member = serializer.validated_data.get("member", serializer.instance.member)
@@ -913,6 +956,13 @@ class GenerateDietPlanView(APIView):
         except ValueError as error:
             return Response({"error": str(error)}, status=400)
 
+        create_notification(
+            member.user,
+            category="diet",
+            title="New Diet Plan Generated",
+            message=f'Your nutrition plan "{diet_plan.name}" has been created.',
+        )
+
         return Response({
             "message": "Diet plan generated successfully",
             "diet_plan_id": diet_plan.id,
@@ -952,6 +1002,13 @@ class GenerateWorkoutPlanView(APIView):
         except ValueError as error:
             return Response({"error": str(error)}, status=400)
 
+        create_notification(
+            member.user,
+            category="workout",
+            title="New Workout Plan Generated",
+            message=f'Your personalized workout split "{workout_plan.title}" is ready.',
+        )
+
         return Response({
             "message": "Workout plan generated successfully",
             "workout_plan_id": workout_plan.id,
@@ -961,3 +1018,71 @@ class GenerateWorkoutPlanView(APIView):
             "source": source,
             "plan": WorkoutPlanSerializer(workout_plan).data,
         })
+
+
+class AnnouncementViewSet(viewsets.ModelViewSet):
+    serializer_class = AnnouncementSerializer
+
+    def get_permissions(self):
+        if self.request.method in ("GET", "HEAD", "OPTIONS"):
+            return [IsAuthenticated()]
+        return [IsAdmin()]
+
+    def get_queryset(self):
+        user = self.request.user
+        qs = Announcement.objects.select_related("created_by").all()
+        if user.role == "admin":
+            return qs
+        if user.role == "member":
+            return qs.filter(audience__in=["all", "members"])
+        if user.role == "trainer":
+            return qs.filter(audience__in=["all", "trainers"])
+        return qs.filter(audience="all")
+
+    def perform_create(self, serializer):
+        announcement = serializer.save(created_by=self.request.user)
+        broadcast_announcement(announcement)
+
+    @action(detail=False, methods=["post"], url_path="run-expiry-reminders", permission_classes=[IsAdmin])
+    def run_expiry_reminders(self, request):
+        result = generate_expiry_reminders()
+        return Response(result)
+
+
+class NotificationViewSet(viewsets.ModelViewSet):
+    serializer_class = NotificationSerializer
+    permission_classes = [IsAuthenticated]
+    http_method_names = ["get", "post", "delete", "head", "options"]
+
+    def _sync_member_reminders(self):
+        user = self.request.user
+        if user.role == "member":
+            member = _related(user, "member_profile")
+            if member is not None:
+                generate_expiry_reminders(member=member)
+
+    def get_queryset(self):
+        self._sync_member_reminders()
+        qs = Notification.objects.filter(recipient=self.request.user)
+        if self.request.query_params.get("unread") == "true":
+            qs = qs.filter(is_read=False)
+        return qs
+
+    @action(detail=False, methods=["get"], url_path="unread-count")
+    def unread_count(self, request):
+        self._sync_member_reminders()
+        count = Notification.objects.filter(recipient=request.user, is_read=False).count()
+        return Response({"unread_count": count})
+
+    @action(detail=True, methods=["post"], url_path="mark-read")
+    def mark_read(self, request, pk=None):
+        notification = self.get_object()
+        if not notification.is_read:
+            notification.is_read = True
+            notification.save(update_fields=["is_read"])
+        return Response(self.get_serializer(notification).data)
+
+    @action(detail=False, methods=["post"], url_path="mark-all-read")
+    def mark_all_read(self, request):
+        updated = Notification.objects.filter(recipient=request.user, is_read=False).update(is_read=True)
+        return Response({"marked_read": updated})
