@@ -2,6 +2,7 @@ import { NavLink, useNavigate } from "react-router-dom";
 import {
   FiActivity,
   FiBarChart2,
+  FiBell,
   FiCalendar,
   FiCreditCard,
   FiGrid,
@@ -25,6 +26,7 @@ const adminNav = [
   { label: "Attendance", path: "/attendance", icon: FiCalendar, group: "operations" },
   { label: "Workout Plans", path: "/workouts", icon: FiActivity, group: "fitness" },
   { label: "Diet Plans", path: "/diets", icon: FiZap, group: "fitness" },
+  { label: "Notifications", path: "/notifications", icon: FiBell, group: "operations" },
 ];
 
 const trainerNav = [
@@ -33,6 +35,7 @@ const trainerNav = [
   { label: "Workouts", path: "/trainer/workouts", icon: FiActivity, group: "portal" },
   { label: "Diet Plans", path: "/trainer/diets", icon: FiZap, group: "portal" },
   { label: "Attendance", path: "/trainer/attendance", icon: FiCalendar, group: "portal" },
+  { label: "Notifications", path: "/trainer/notifications", icon: FiBell, group: "account" },
   { label: "Profile", path: "/trainer/profile", icon: FiUser, group: "account" },
 ];
 
@@ -43,6 +46,7 @@ const memberNav = [
   { label: "My Diet", path: "/member/diet", icon: FiZap, group: "portal" },
   { label: "My Attendance", path: "/member/attendance", icon: FiCalendar, group: "portal" },
   { label: "My Progress", path: "/member/progress", icon: FiTrendingUp, group: "portal" },
+  { label: "Notifications", path: "/member/notifications", icon: FiBell, group: "account" },
   { label: "Profile", path: "/member/profile", icon: FiUser, group: "account" },
 ];
 

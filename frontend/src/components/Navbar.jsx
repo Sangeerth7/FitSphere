@@ -1,17 +1,20 @@
-import { useState } from "react";
-import { FiKey, FiMenu } from "react-icons/fi";
-import { useLocation } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { FiBell, FiKey, FiMenu } from "react-icons/fi";
+import { Link, useLocation } from "react-router-dom";
+import api from "../services/api";
 import { getRole, getUsername } from "../utils/auth";
 import Modal from "./ui/Modal";
 import { ChangePasswordForm } from "./ChangePasswordCard";
 
 const routeLabels = [
+  ["/trainer/notifications", "Notifications"],
   ["/trainer/members", "My Members"],
   ["/trainer/workouts", "Workouts"],
   ["/trainer/diets", "Diet Plans"],
   ["/trainer/attendance", "Attendance"],
   ["/trainer/profile", "Profile"],
   ["/trainer", "Dashboard"],
+  ["/member/notifications", "Notifications"],
   ["/member/membership", "My Membership"],
   ["/member/workout", "My Workout"],
   ["/member/diet", "My Diet"],
@@ -19,6 +22,7 @@ const routeLabels = [
   ["/member/progress", "My Progress"],
   ["/member/profile", "Profile"],
   ["/member", "Dashboard"],
+  ["/notifications", "Notifications"],
   ["/members", "Members"],
   ["/trainers", "Trainers"],
   ["/plans", "Membership Plans"],
@@ -40,6 +44,29 @@ export default function Navbar({ onMenu }) {
   const role = getRole();
   const location = useLocation();
   const [pwOpen, setPwOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get("notifications/unread-count/")
+      .then(({ data }) => {
+        if (active && typeof data?.unread_count === "number") {
+          setUnreadCount(data.unread_count);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [location.pathname]);
+
+  const notificationsPath =
+    role === "trainer"
+      ? "/trainer/notifications"
+      : role === "member"
+        ? "/member/notifications"
+        : "/notifications";
 
   return (
     <>
@@ -60,6 +87,18 @@ export default function Navbar({ onMenu }) {
       </div>
 
       <div className="flex items-center gap-3">
+        <Link
+          to={notificationsPath}
+          title="Notifications"
+          className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#d1ddd3] bg-white text-[#4a5c4f] transition hover:bg-[#f5f7f5]"
+        >
+          <FiBell size={15} />
+          {unreadCount > 0 && (
+            <span className="absolute -right-1.5 -top-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">
+              {unreadCount > 9 ? "9+" : unreadCount}
+            </span>
+          )}
+        </Link>
         <button
           type="button"
           onClick={() => setPwOpen(true)}
