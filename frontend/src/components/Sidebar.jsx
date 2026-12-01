@@ -28,6 +28,7 @@ const adminNav = [
   { label: "Sessions & Classes", path: "/sessions", icon: FiCalendar, group: "operations" },
   { label: "Workout Plans", path: "/workouts", icon: FiActivity, group: "fitness" },
   { label: "Diet Plans", path: "/diets", icon: FiZap, group: "fitness" },
+  { label: "Reports & CSV", path: "/reports", icon: FiBarChart2, group: "operations" },
   { label: "Notifications", path: "/notifications", icon: FiBell, group: "operations" },
 ];
 

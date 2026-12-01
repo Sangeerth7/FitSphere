@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { FiActivity, FiAlertCircle, FiCheckCircle, FiZap } from "react-icons/fi";
 import api from "../services/api";
+import TemplatesPanel from "../components/TemplatesPanel";
 import ResourcePage from "./ResourcePage";
 import { getRows } from "../utils/response";
 
@@ -143,7 +144,12 @@ export default function Workouts() {
       eyebrow="Fitness & AI"
       description="Review generated and trainer-created workout plans, then generate a new weekly recommendation."
       endpoint="workouts/"
-      action={<GenerateWorkout />}
+      action={
+        <div className="space-y-4">
+          <GenerateWorkout />
+          <TemplatesPanel kind="workout" theme="dark" />
+        </div>
+      }
       columns={columns}
     />
   );

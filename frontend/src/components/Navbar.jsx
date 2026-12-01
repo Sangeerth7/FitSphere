@@ -27,6 +27,7 @@ const routeLabels = [
   ["/member/profile", "Profile"],
   ["/member", "Dashboard"],
   ["/notifications", "Notifications"],
+  ["/reports", "Reports & CSV"],
   ["/sessions", "Sessions & Classes"],
   ["/members", "Members"],
   ["/trainers", "Trainers"],

@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { FiActivity } from "react-icons/fi";
+import { FiActivity, FiBookmark } from "react-icons/fi";
 import PageHeader from "../../components/ui/PageHeader";
 import Button from "../../components/ui/Button";
 import Alert from "../../components/ui/Alert";
 import Badge from "../../components/ui/Badge";
 import { SelectField } from "../../components/ui/Field";
 import Table from "../../components/Table";
+import TemplatesPanel from "../../components/TemplatesPanel";
 import api from "../../services/api";
 import { fetchAll } from "../../services/lists";
 import { errorText, formatDate } from "../../utils/response";
@@ -21,6 +22,7 @@ export default function TrainerWorkouts() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const [templateRefreshKey, setTemplateRefreshKey] = useState(0);
 
   const load = async () => {
     setLoading(true);
@@ -75,6 +77,30 @@ export default function TrainerWorkouts() {
 
   const selected = plans.find((plan) => plan.id === selectedId) || plans[0];
 
+  const saveAsTemplate = async (plan) => {
+    setError("");
+    setMessage("");
+    try {
+      await api.post("workout-templates/", {
+        title: `${plan.title} Template`,
+        goal: "general_fitness",
+        fitness_level: "intermediate",
+        description: plan.description || "",
+        exercises: (plan.exercises || []).map((ex) => ({
+          name: ex.name,
+          sets: ex.sets || 3,
+          reps: ex.reps || 10,
+          rest_seconds: ex.rest_seconds || 60,
+          notes: ex.notes || "",
+        })),
+      });
+      setMessage(`Saved "${plan.title}" as a reusable workout template.`);
+      setTemplateRefreshKey((k) => k + 1);
+    } catch (err) {
+      setError(errorText(err, "Could not save workout template."));
+    }
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -99,6 +125,13 @@ export default function TrainerWorkouts() {
       </div>
       <Alert variant="success">{message}</Alert>
       <Alert>{error}</Alert>
+      <TemplatesPanel
+        kind="workout"
+        members={members}
+        selectedMemberId={memberId}
+        refreshKey={templateRefreshKey}
+        onApplied={load}
+      />
       <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
         <div className="overflow-hidden rounded-2xl border border-[#e8ede9] bg-white shadow-sm">
           <Table
@@ -120,7 +153,12 @@ export default function TrainerWorkouts() {
                   <h2 className="font-display text-lg font-bold text-[#1a2e1f]">{selected.title}</h2>
                   <p className="mt-1 text-sm text-[#6b7f72]">{selected.member_name} · {formatDate(selected.created_at)}</p>
                 </div>
-                <Badge variant="green">{selected.exercises?.length || 0} exercises</Badge>
+                <div className="flex items-center gap-2">
+                  <Button variant="secondary" size="sm" onClick={() => saveAsTemplate(selected)}>
+                    <FiBookmark size={12} /> Save Template
+                  </Button>
+                  <Badge variant="green">{selected.exercises?.length || 0} exercises</Badge>
+                </div>
               </div>
               <p className="mt-3 text-sm leading-6 text-[#4a5c4f]">{selected.description}</p>
               <ul className="mt-4 space-y-2">

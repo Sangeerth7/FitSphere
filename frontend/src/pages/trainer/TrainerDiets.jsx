@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { FiZap } from "react-icons/fi";
+import { FiBookmark, FiZap } from "react-icons/fi";
 import PageHeader from "../../components/ui/PageHeader";
 import Button from "../../components/ui/Button";
 import Alert from "../../components/ui/Alert";
 import Badge from "../../components/ui/Badge";
 import { SelectField } from "../../components/ui/Field";
 import Table from "../../components/Table";
+import TemplatesPanel from "../../components/TemplatesPanel";
 import api from "../../services/api";
 import { fetchAll } from "../../services/lists";
 import { errorText, formatDate, titleCase } from "../../utils/response";
@@ -21,6 +22,7 @@ export default function TrainerDiets() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const [templateRefreshKey, setTemplateRefreshKey] = useState(0);
 
   const load = async () => {
     const [memberRows, planRows] = await Promise.all([fetchAll("members/"), fetchAll("diet-plans/")]);
@@ -67,6 +69,29 @@ export default function TrainerDiets() {
 
   const selected = plans.find((plan) => plan.id === selectedId) || plans[0];
 
+  const saveAsTemplate = async (plan) => {
+    setError("");
+    setMessage("");
+    try {
+      await api.post("diet-templates/", {
+        name: `${plan.name} Template`,
+        goal: plan.goal || "general_fitness",
+        calories_target: plan.calories_target || 2200,
+        description: plan.description || "",
+        meals: (plan.meals || []).map((meal) => ({
+          meal_type: meal.meal_type || "breakfast",
+          food: meal.food,
+          quantity: meal.quantity || "1 serving",
+          notes: meal.notes || "",
+        })),
+      });
+      setMessage(`Saved "${plan.name}" as a reusable diet template.`);
+      setTemplateRefreshKey((k) => k + 1);
+    } catch (err) {
+      setError(errorText(err, "Could not save diet template."));
+    }
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -91,6 +116,13 @@ export default function TrainerDiets() {
       </div>
       <Alert variant="success">{message}</Alert>
       <Alert>{error}</Alert>
+      <TemplatesPanel
+        kind="diet"
+        members={members}
+        selectedMemberId={memberId}
+        refreshKey={templateRefreshKey}
+        onApplied={load}
+      />
       <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
         <div className="overflow-hidden rounded-2xl border border-[#e8ede9] bg-white shadow-sm">
           <Table
@@ -112,7 +144,12 @@ export default function TrainerDiets() {
                   <h2 className="font-display text-lg font-bold text-[#1a2e1f]">{selected.name}</h2>
                   <p className="mt-1 text-sm text-[#6b7f72]">{selected.member_name} · {formatDate(selected.created_at)}</p>
                 </div>
-                <Badge variant="amber">{titleCase(selected.goal)}</Badge>
+                <div className="flex items-center gap-2">
+                  <Button variant="secondary" size="sm" onClick={() => saveAsTemplate(selected)}>
+                    <FiBookmark size={12} /> Save Template
+                  </Button>
+                  <Badge variant="amber">{titleCase(selected.goal)}</Badge>
+                </div>
               </div>
               {selected.description && <p className="mt-3 text-sm leading-6 text-[#4a5c4f]">{selected.description}</p>}
               <ul className="mt-4 space-y-2">

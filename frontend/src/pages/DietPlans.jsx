@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { FiAlertCircle, FiCheckCircle, FiHeart, FiZap } from "react-icons/fi";
 import api from "../services/api";
+import TemplatesPanel from "../components/TemplatesPanel";
 import ResourcePage from "./ResourcePage";
 import Badge from "../components/ui/Badge";
 import { getRows } from "../utils/response";
@@ -163,7 +164,12 @@ export default function DietPlans() {
       eyebrow="Fitness & AI"
       description="Review saved nutrition recommendations and generate personalized diet plans from member profiles."
       endpoint="diet-plans/"
-      action={<GenerateDiet />}
+      action={
+        <div className="space-y-4">
+          <GenerateDiet />
+          <TemplatesPanel kind="diet" theme="dark" />
+        </div>
+      }
       columns={columns}
     />
   );
