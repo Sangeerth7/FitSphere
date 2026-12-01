@@ -5,6 +5,7 @@ import '../../services/auth_storage.dart';
 import '../../widgets/common.dart';
 import '../shared/notifications_screen.dart';
 import '../shared/qr_kiosk_scanner.dart';
+import '../shared/sessions_screen.dart';
 import '../trainer/trainer_attendance.dart';
 import '../trainer/trainer_diets.dart';
 import '../trainer/trainer_workouts.dart';
@@ -54,6 +55,16 @@ class AdminMoreScreen extends StatelessWidget {
                 onTap: () => _open(
                   context,
                   const NotificationsScreen(isAdmin: true, initialTab: 1),
+                ),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.event_available_outlined, color: AppColors.sky),
+                title: const Text('Classes & Session Bookings'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _open(
+                  context,
+                  const SessionsScreen(role: 'admin'),
                 ),
               ),
               const Divider(height: 1),

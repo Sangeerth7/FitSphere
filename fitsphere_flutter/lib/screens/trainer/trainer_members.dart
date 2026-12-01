@@ -4,6 +4,7 @@ import '../../core/theme.dart';
 import '../../services/api_client.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
+import '../shared/coach_chat_screen.dart';
 import 'trainer_diets.dart';
 import 'trainer_workouts.dart';
 
@@ -239,6 +240,23 @@ class _TrainerMembersScreenState extends State<TrainerMembersScreen> {
                               ),
                             ),
                           ],
+                        ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: TextButton.icon(
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => CoachChatScreen(
+                                  isTrainer: true,
+                                  initialMemberId: m['id'] as int?,
+                                  initialMemberName: m['username']?.toString(),
+                                ),
+                              ),
+                            ),
+                            icon: const Icon(Icons.forum_outlined, size: 17),
+                            label: const Text('Message Member'),
+                          ),
                         ),
                       ],
                     ),

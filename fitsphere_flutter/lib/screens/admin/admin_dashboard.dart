@@ -7,6 +7,7 @@ import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
 import '../shared/notifications_screen.dart';
 import '../shared/qr_kiosk_scanner.dart';
+import '../shared/sessions_screen.dart';
 import '../trainer/trainer_attendance.dart';
 import '../trainer/trainer_diets.dart';
 import '../trainer/trainer_workouts.dart';
@@ -184,6 +185,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               onTap: () => _pushScreen(
                 const NotificationsScreen(isAdmin: true, initialTab: 1),
               ),
+            ),
+            _ModuleTile(
+              icon: Icons.event_available_outlined,
+              color: AppColors.sky,
+              bg: AppColors.skyBg,
+              title: 'Classes & Session Bookings',
+              subtitle: 'Schedule group fitness classes, PT slots & rosters',
+              onTap: () => _pushScreen(const SessionsScreen(role: 'admin')),
             ),
             _ModuleTile(
               icon: Icons.badge_outlined,

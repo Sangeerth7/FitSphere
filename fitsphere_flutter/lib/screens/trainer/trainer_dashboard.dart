@@ -5,7 +5,9 @@ import '../../services/api_client.dart';
 import '../../services/auth_storage.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
+import '../shared/coach_chat_screen.dart';
 import '../shared/qr_kiosk_scanner.dart';
+import '../shared/sessions_screen.dart';
 import 'trainer_attendance.dart';
 
 class TrainerDashboardScreen extends StatefulWidget {
@@ -158,6 +160,66 @@ class _TrainerDashboardScreenState extends State<TrainerDashboardScreen> {
                 fontSize: 16,
                 fontWeight: FontWeight.w800,
                 color: AppColors.text,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Card(
+              child: ListTile(
+                onTap: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const SessionsScreen(role: 'trainer'),
+                    ),
+                  );
+                  if (mounted) _loadData();
+                },
+                leading: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.violetBg,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(Icons.event_available_outlined, color: AppColors.violet),
+                ),
+                title: const Text(
+                  'Classes & 1-on-1 Sessions',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: const Text(
+                  'Schedule classes/PT slots and mark session attendance',
+                  style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+                ),
+                trailing: const Icon(Icons.chevron_right),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Card(
+              child: ListTile(
+                onTap: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const CoachChatScreen(isTrainer: true),
+                    ),
+                  );
+                  if (mounted) _loadData();
+                },
+                leading: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryLight,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(Icons.forum_outlined, color: AppColors.primaryDark),
+                ),
+                title: const Text(
+                  'Client Coaching Chat',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: const Text(
+                  'Message assigned members and answer form questions',
+                  style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+                ),
+                trailing: const Icon(Icons.chevron_right),
               ),
             ),
             const SizedBox(height: 10),

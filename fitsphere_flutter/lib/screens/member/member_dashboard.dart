@@ -5,6 +5,8 @@ import '../../services/api_client.dart';
 import '../../services/auth_storage.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
+import '../shared/coach_chat_screen.dart';
+import '../shared/sessions_screen.dart';
 import 'member_attendance.dart';
 import 'member_membership.dart';
 import 'member_progress.dart';
@@ -211,6 +213,26 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
                   ? 'Logged today · View history or check out'
                   : 'Tap to check in for today’s gym session',
               onTap: () => _pushAndRefresh(const MemberAttendanceScreen()),
+            ),
+            const SizedBox(height: 10),
+            _QuickLinkTile(
+              icon: Icons.event_available_outlined,
+              color: AppColors.violet,
+              bg: AppColors.violetBg,
+              title: 'Classes & 1-on-1 PT Booking',
+              subtitle: 'Reserve HIIT, Yoga, Spin classes or Personal Training slots',
+              onTap: () => _pushAndRefresh(const SessionsScreen(role: 'member')),
+            ),
+            const SizedBox(height: 10),
+            _QuickLinkTile(
+              icon: Icons.forum_outlined,
+              color: AppColors.primaryDark,
+              bg: AppColors.primaryLight,
+              title: 'Chat With My Coach',
+              subtitle: _member?['assigned_trainer_name'] != null
+                  ? 'Message Coach ${_member!['assigned_trainer_name']} directly'
+                  : 'Ask your assigned trainer about form & diet',
+              onTap: () => _pushAndRefresh(const CoachChatScreen(isTrainer: false)),
             ),
             const SizedBox(height: 10),
             _QuickLinkTile(
