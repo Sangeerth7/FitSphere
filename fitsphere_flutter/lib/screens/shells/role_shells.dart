@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
 import '../../services/auth_storage.dart';
+import '../../widgets/notification_bell_button.dart';
 import '../admin/admin_dashboard.dart';
 import '../admin/admin_enrollments.dart';
 import '../admin/admin_members.dart';
@@ -48,6 +49,7 @@ class _MemberShellState extends State<MemberShell> {
       appBar: AppBar(
         title: const Text('FitSphere Member'),
         actions: [
+          const NotificationBellButton(isAdmin: false),
           IconButton(
             onPressed: widget.onLogout,
             icon: const Icon(Icons.logout),
@@ -117,6 +119,7 @@ class _TrainerShellState extends State<TrainerShell> {
       appBar: AppBar(
         title: const Text('FitSphere Trainer'),
         actions: [
+          const NotificationBellButton(isAdmin: false),
           IconButton(
             tooltip: 'QR Kiosk Scanner',
             icon: const Icon(Icons.qr_code_scanner),
@@ -216,6 +219,7 @@ class _AdminShellState extends State<AdminShell> {
       appBar: AppBar(
         title: const Text('FitSphere Admin'),
         actions: [
+          const NotificationBellButton(isAdmin: true),
           IconButton(
             tooltip: 'QR Kiosk Scanner',
             icon: const Icon(Icons.qr_code_scanner),

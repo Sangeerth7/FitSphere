@@ -5,6 +5,7 @@ import '../../services/api_client.dart';
 import '../../services/auth_storage.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
+import '../shared/notifications_screen.dart';
 import '../shared/qr_kiosk_scanner.dart';
 import '../trainer/trainer_attendance.dart';
 import '../trainer/trainer_diets.dart';
@@ -173,6 +174,16 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               title: 'Gym QR Check-In Kiosk',
               subtitle: 'Shared entrance scanner for member entry & exit',
               onTap: () => _pushScreen(const QrKioskScannerScreen()),
+            ),
+            _ModuleTile(
+              icon: Icons.campaign_outlined,
+              color: AppColors.amber,
+              bg: AppColors.amberBg,
+              title: 'Announcements & Expiry Alerts',
+              subtitle: 'Broadcast notices or trigger membership expiry reminders',
+              onTap: () => _pushScreen(
+                const NotificationsScreen(isAdmin: true, initialTab: 1),
+              ),
             ),
             _ModuleTile(
               icon: Icons.badge_outlined,

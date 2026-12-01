@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:fitsphere_flutter/main.dart';
 import 'package:fitsphere_flutter/utils/workout_split.dart';
 import 'package:fitsphere_flutter/widgets/member_qr_pass_card.dart';
+import 'package:fitsphere_flutter/widgets/notification_bell_button.dart';
 import 'package:fitsphere_flutter/widgets/workout_split_schedule.dart';
 
 void main() {
@@ -80,5 +81,25 @@ void main() {
     expect(find.text('Gold Performance'), findsOneWidget);
     expect(find.text('Active'), findsOneWidget);
     expect(find.text('Pass ID: 12345678...'), findsOneWidget);
+  });
+
+  testWidgets('NotificationBellButton renders bell icon and unread badge', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          appBar: AppBar(
+            actions: const [
+              NotificationBellButton(
+                isAdmin: true,
+                initialUnreadCount: 3,
+                autoFetch: false,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(find.byIcon(Icons.notifications_outlined), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
   });
 }
