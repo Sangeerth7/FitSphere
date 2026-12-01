@@ -10,6 +10,7 @@ import '../trainer/trainer_attendance.dart';
 import '../trainer/trainer_diets.dart';
 import '../trainer/trainer_workouts.dart';
 import 'admin_plans.dart';
+import 'admin_reports.dart';
 import 'admin_trainers.dart';
 
 class AdminMoreScreen extends StatelessWidget {
@@ -66,6 +67,13 @@ class AdminMoreScreen extends StatelessWidget {
                   context,
                   const SessionsScreen(role: 'admin'),
                 ),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.analytics_outlined, color: AppColors.violet),
+                title: const Text('Reports & CSV Exports'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _open(context, const AdminReportsScreen()),
               ),
               const Divider(height: 1),
               ListTile(

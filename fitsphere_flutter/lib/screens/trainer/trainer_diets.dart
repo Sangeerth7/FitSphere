@@ -42,6 +42,7 @@ class _TrainerDietsScreenState extends State<TrainerDietsScreen> {
 
   List<Map<String, dynamic>> _members = [];
   List<Map<String, dynamic>> _plans = [];
+  List<Map<String, dynamic>> _templates = [];
 
   @override
   void initState() {
@@ -59,11 +60,13 @@ class _TrainerDietsScreenState extends State<TrainerDietsScreen> {
       final results = await Future.wait([
         ApiClient.instance.fetchAll('members/'),
         ApiClient.instance.fetchAll('diet-plans/'),
+        ApiClient.instance.fetchAll('diet-templates/'),
       ]);
       if (!mounted) return;
       setState(() {
         _members = results[0];
         _plans = results[1];
+        _templates = results[2];
         if (_selectedMemberId == null && _members.isNotEmpty) {
           _selectedMemberId = _members.first['id'] as int?;
         }
@@ -76,6 +79,189 @@ class _TrainerDietsScreenState extends State<TrainerDietsScreen> {
         _loading = false;
       });
     }
+  }
+
+  Future<void> _savePlanAsTemplate(Map<String, dynamic> plan) async {
+    final meals = ((plan['meals'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((m) => {
+              'meal_type': (m['meal_type'] ?? 'breakfast').toString(),
+              'food': (m['food'] ?? '').toString(),
+              'quantity': (m['quantity'] ?? '1 serving').toString(),
+              'notes': (m['notes'] ?? '').toString(),
+            })
+        .toList();
+    setState(() {
+      _error = null;
+      _message = null;
+    });
+    try {
+      await ApiClient.instance.dio.post(
+        'diet-templates/',
+        data: {
+          'name': '${plan['name'] ?? 'Diet Plan'} Template',
+          'goal': (plan['goal'] ?? 'general_fitness').toString(),
+          'calories_target': plan['calories_target'] ?? 2200,
+          'description': (plan['description'] ?? '').toString(),
+          'meals': meals,
+        },
+      );
+      if (!mounted) return;
+      setState(() => _message = 'Saved diet plan as reusable template.');
+      await _loadData();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = errorText(e, 'Could not save diet template.'));
+    }
+  }
+
+  Future<void> _applyTemplate(Map<String, dynamic> tpl, BuildContext sheetCtx) async {
+    if (_selectedMemberId == null) {
+      setState(() => _error = 'Please select a member first.');
+      return;
+    }
+    try {
+      await ApiClient.instance.dio.post(
+        'diet-templates/${tpl['id']}/apply/',
+        data: {'member': _selectedMemberId},
+      );
+      if (!sheetCtx.mounted) return;
+      Navigator.pop(sheetCtx);
+      if (!mounted) return;
+      setState(() {
+        _message =
+            'Applied template "${tpl['name']}" to ${_selectedMember?['username'] ?? 'member'}.';
+      });
+      await _loadData();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = errorText(e, 'Could not apply diet template.'));
+    }
+  }
+
+  Future<void> _deleteTemplate(
+    Map<String, dynamic> tpl,
+    void Function(void Function()) setSheetState,
+  ) async {
+    try {
+      await ApiClient.instance.dio.delete('diet-templates/${tpl['id']}/');
+      if (!mounted) return;
+      setState(() {
+        _templates = _templates.where((t) => t['id'] != tpl['id']).toList();
+      });
+      setSheetState(() {});
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = errorText(e, 'Could not delete diet template.'));
+    }
+  }
+
+  void _openTemplatesSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            18,
+            18,
+            18,
+            18 + MediaQuery.of(ctx).viewInsets.bottom,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Diet Templates (${_templates.length})',
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.text,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _selectedMember != null
+                    ? 'Apply any template to ${_selectedMember!['username']}'
+                    : 'Select a member above to apply a template',
+                style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+              ),
+              const SizedBox(height: 12),
+              if (_templates.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: Text(
+                    'No saved diet templates yet. Tap "Save Template" on any diet plan card.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppColors.textMuted),
+                  ),
+                )
+              else
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 360),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: _templates.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 8),
+                    itemBuilder: (_, idx) {
+                      final tpl = _templates[idx];
+                      final count = ((tpl['meals'] as List?) ?? const []).length;
+                      return Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      (tpl['name'] ?? 'Template').toString(),
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.text,
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(
+                                      Icons.delete_outline,
+                                      size: 18,
+                                      color: AppColors.rose,
+                                    ),
+                                    onPressed: () =>
+                                        _deleteTemplate(tpl, setSheetState),
+                                  ),
+                                ],
+                              ),
+                              Text(
+                                '${titleCase(tpl['goal']?.toString())} · ${tpl['calories_target'] ?? '—'} kcal · $count meals',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.textMuted,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              ElevatedButton.icon(
+                                onPressed: _selectedMemberId == null
+                                    ? null
+                                    : () => _applyTemplate(tpl, ctx),
+                                icon: const Icon(Icons.playlist_add_check, size: 17),
+                                label: const Text('Apply to Selected Member'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Map<String, dynamic>? get _selectedMember {
@@ -629,6 +815,12 @@ class _TrainerDietsScreenState extends State<TrainerDietsScreen> {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: _openTemplatesSheet,
+                      icon: const Icon(Icons.bookmarks_outlined, size: 18),
+                      label: Text('Diet Templates (${_templates.length})'),
+                    ),
                   ],
                 ),
               ),
@@ -703,9 +895,15 @@ class _TrainerDietsScreenState extends State<TrainerDietsScreen> {
                             ),
                           ),
                           const SizedBox(height: 8),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.end,
+                          Wrap(
+                            alignment: WrapAlignment.end,
+                            spacing: 4,
                             children: [
+                              TextButton.icon(
+                                onPressed: () => _savePlanAsTemplate(plan),
+                                icon: const Icon(Icons.bookmark_add_outlined, size: 17),
+                                label: const Text('Save Template'),
+                              ),
                               TextButton.icon(
                                 onPressed: () => _openBuilderSheet(existing: plan),
                                 icon: const Icon(Icons.edit_outlined, size: 17),

@@ -1,0 +1,454 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../core/theme.dart';
+import '../../services/api_client.dart';
+import '../../utils/formatters.dart';
+import '../../widgets/common.dart';
+
+class AdminReportsScreen extends StatefulWidget {
+  const AdminReportsScreen({super.key});
+
+  @override
+  State<AdminReportsScreen> createState() => _AdminReportsScreenState();
+}
+
+class _AdminReportsScreenState extends State<AdminReportsScreen> {
+  bool _loading = true;
+  String? _exportingType;
+  String? _error;
+  String? _message;
+  Map<String, dynamic> _summary = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSummary();
+  }
+
+  Future<void> _loadSummary() async {
+    setState(() {
+      _error = null;
+      if (_summary.isEmpty) _loading = true;
+    });
+    try {
+      final res = await ApiClient.instance.dio.get('reports/summary/');
+      if (!mounted) return;
+      setState(() {
+        _summary = Map<String, dynamic>.from(res.data as Map);
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = errorText(e, 'Could not load admin analytics.');
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _exportCsv(String type, String label) async {
+    setState(() {
+      _exportingType = type;
+      _error = null;
+      _message = null;
+    });
+    try {
+      final res = await ApiClient.instance.dio.get<String>(
+        'reports/export/',
+        queryParameters: {'type': type},
+      );
+      if (!mounted) return;
+      final csvText = res.data ?? '';
+      setState(() => _exportingType = null);
+      if (csvText.trim().isEmpty) {
+        setState(() => _message = 'No records available for $label export.');
+        return;
+      }
+      _showCsvPreview(label, csvText);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _exportingType = null;
+        _error = errorText(e, 'Could not export $label CSV.');
+      });
+    }
+  }
+
+  void _showCsvPreview(String label, String csvText) {
+    final lines = csvText.trim().split('\n');
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          18,
+          18,
+          18,
+          18 + MediaQuery.of(ctx).viewInsets.bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '$label CSV (${lines.length} rows)',
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.text,
+                    ),
+                  ),
+                ),
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: csvText));
+                    if (!ctx.mounted) return;
+                    Navigator.pop(ctx);
+                    if (!mounted) return;
+                    setState(() => _message = '$label CSV copied to clipboard.');
+                  },
+                  icon: const Icon(Icons.copy, size: 16),
+                  label: const Text('Copy CSV'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 340),
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceAlt,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: SingleChildScrollView(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: SelectableText(
+                      csvText,
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 12,
+                        color: AppColors.text,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final revenue = Map<String, dynamic>.from(
+      (_summary['revenue'] as Map?) ?? const {},
+    );
+    final memberships = Map<String, dynamic>.from(
+      (_summary['memberships'] as Map?) ?? const {},
+    );
+    final operations = Map<String, dynamic>.from(
+      (_summary['operations'] as Map?) ?? const {},
+    );
+    final byMethod = ((revenue['by_method'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final planBreakdown = ((memberships['plan_breakdown'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Reports & CSV Exports')),
+      body: RefreshIndicator(
+        onRefresh: _loadSummary,
+        child: ListView(
+          padding: const EdgeInsets.all(18),
+          children: [
+            SectionHeader(
+              eyebrow: 'ADMIN ANALYTICS',
+              title: 'Gym Performance',
+              subtitle: _summary['generated_on'] != null
+                  ? 'Snapshot as of ${_summary['generated_on']}'
+                  : 'Revenue, membership retention & attendance reports',
+            ),
+            if (_message != null) ...[
+              const SizedBox(height: 12),
+              StatusBanner(message: _message!),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              StatusBanner(message: _error!, isError: true),
+            ],
+            const SizedBox(height: 16),
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 48),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else ...[
+              GridView.count(
+                crossAxisCount: 2,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 1.38,
+                children: [
+                  StatCard(
+                    icon: Icons.payments_outlined,
+                    label: 'Collected',
+                    value: formatCurrency(revenue['total_collected'] ?? 0),
+                    color: AppColors.primaryDark,
+                    bg: AppColors.primaryLight,
+                  ),
+                  StatCard(
+                    icon: Icons.hourglass_top_outlined,
+                    label: 'Pending Dues',
+                    value: formatCurrency(revenue['total_pending'] ?? 0),
+                    color: AppColors.amber,
+                    bg: AppColors.amberBg,
+                  ),
+                  StatCard(
+                    icon: Icons.card_membership_outlined,
+                    label: 'Active Plans',
+                    value: '${memberships['active'] ?? 0}',
+                    color: AppColors.sky,
+                    bg: AppColors.skyBg,
+                  ),
+                  StatCard(
+                    icon: Icons.warning_amber_outlined,
+                    label: 'Expiring (7d)',
+                    value: '${memberships['expiring_in_7_days'] ?? 0}',
+                    color: AppColors.rose,
+                    bg: AppColors.roseBg,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Operations (Last 30 Days)',
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.text,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          AppBadge(
+                            label: 'Members: ${operations['active_members'] ?? 0}',
+                            tone: BadgeTone.green,
+                          ),
+                          AppBadge(
+                            label: 'Trainers: ${operations['active_trainers'] ?? 0}',
+                            tone: BadgeTone.slate,
+                          ),
+                          AppBadge(
+                            label: '30d Check-ins: ${operations['attendance_present_30d'] ?? 0}',
+                            tone: BadgeTone.sky,
+                          ),
+                          AppBadge(
+                            label: 'Sessions: ${operations['upcoming_sessions'] ?? 0}',
+                            tone: BadgeTone.amber,
+                          ),
+                          AppBadge(
+                            label: 'Bookings: ${operations['total_bookings'] ?? 0}',
+                            tone: BadgeTone.slate,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Revenue by Payment Method (${revenue['paid_count'] ?? 0} paid)',
+                        style: const TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.text,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      if (byMethod.isEmpty)
+                        const Text(
+                          'No paid transactions recorded yet.',
+                          style: TextStyle(color: AppColors.textMuted),
+                        )
+                      else
+                        ...byMethod.map(
+                          (row) => Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${titleCase(row['payment_method']?.toString())} (${row['count'] ?? 0})',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.text,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  formatCurrency(row['total'] ?? 0),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.primaryDark,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Active Membership Plan Mix',
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.text,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      if (planBreakdown.isEmpty)
+                        const Text(
+                          'No active plan enrollments yet.',
+                          style: TextStyle(color: AppColors.textMuted),
+                        )
+                      else
+                        ...planBreakdown.map(
+                          (row) => Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${row['plan']} (${titleCase(row['tier']?.toString())})',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.text,
+                                    ),
+                                  ),
+                                ),
+                                AppBadge(
+                                  label: '${row['enrollments'] ?? 0} active',
+                                  tone: BadgeTone.green,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  formatCurrency(row['revenue'] ?? 0),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textSub,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'Export Gym Records (CSV)',
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.text,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Preview and copy accounting-ready CSV sheets for payments, memberships, or attendance.',
+                        style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          ElevatedButton.icon(
+                            onPressed: _exportingType != null
+                                ? null
+                                : () => _exportCsv('payments', 'Payments'),
+                            icon: const Icon(Icons.receipt_long_outlined, size: 17),
+                            label: Text(
+                              _exportingType == 'payments' ? 'Loading...' : 'Payments CSV',
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: _exportingType != null
+                                ? null
+                                : () => _exportCsv('enrollments', 'Enrollments'),
+                            icon: const Icon(Icons.card_membership_outlined, size: 17),
+                            label: Text(
+                              _exportingType == 'enrollments' ? 'Loading...' : 'Enrollments CSV',
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: _exportingType != null
+                                ? null
+                                : () => _exportCsv('attendance', 'Attendance'),
+                            icon: const Icon(Icons.fact_check_outlined, size: 17),
+                            label: Text(
+                              _exportingType == 'attendance' ? 'Loading...' : 'Attendance CSV',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -12,6 +12,7 @@ import '../trainer/trainer_attendance.dart';
 import '../trainer/trainer_diets.dart';
 import '../trainer/trainer_workouts.dart';
 import 'admin_plans.dart';
+import 'admin_reports.dart';
 import 'admin_trainers.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
@@ -193,6 +194,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               title: 'Classes & Session Bookings',
               subtitle: 'Schedule group fitness classes, PT slots & rosters',
               onTap: () => _pushScreen(const SessionsScreen(role: 'admin')),
+            ),
+            _ModuleTile(
+              icon: Icons.analytics_outlined,
+              color: AppColors.violet,
+              bg: AppColors.violetBg,
+              title: 'Reports & CSV Exports',
+              subtitle: 'Revenue analytics, plan mix & CSV data exports',
+              onTap: () => _pushScreen(const AdminReportsScreen()),
             ),
             _ModuleTile(
               icon: Icons.badge_outlined,
