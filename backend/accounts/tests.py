@@ -325,6 +325,66 @@ class DietPlanAPITests(TestCase):
 		self.assertEqual(response.status_code, 200)
 		self.assertTrue(response.data["diet_plan_id"])
 
+	def test_member_only_sees_latest_workout_and_diet_plan_while_admin_keeps_history(self):
+		trainer_user = get_user_model().objects.create_user(
+			username="history-trainer",
+			email="history@trainer.test",
+			password="test-password",
+			role="trainer",
+		)
+		trainer = Trainer.objects.create(
+			user=trainer_user,
+			specialization="Strength training",
+			experience=5,
+			qualification="Certified trainer",
+			salary=30000,
+		)
+		self.member.assigned_trainer = trainer
+		self.member.save(update_fields=["assigned_trainer"])
+		latest_diet = DietPlan.objects.create(
+			member=self.member,
+			name="Latest Cut Plan",
+			goal="weight_loss",
+			calories_target=1900,
+		)
+		older_workout = WorkoutPlan.objects.create(
+			member=self.member,
+			trainer=trainer,
+			title="Old Foundation Split",
+		)
+		latest_workout = WorkoutPlan.objects.create(
+			member=self.member,
+			trainer=trainer,
+			title="Current Hypertrophy Split",
+		)
+
+		self.client.force_authenticate(user=self.member_user)
+		diet_res = self.client.get(reverse("diet-plans-list"))
+		workout_res = self.client.get(reverse("workouts-list"))
+		old_diet_detail = self.client.get(reverse("diet-plans-detail", kwargs={"pk": self.plan.id}))
+		old_workout_detail = self.client.get(reverse("workouts-detail", kwargs={"pk": older_workout.id}))
+
+		self.assertEqual(diet_res.status_code, 200)
+		self.assertEqual(diet_res.data["count"], 1)
+		self.assertEqual(diet_res.data["results"][0]["id"], latest_diet.id)
+		self.assertEqual(workout_res.status_code, 200)
+		self.assertEqual(workout_res.data["count"], 1)
+		self.assertEqual(workout_res.data["results"][0]["id"], latest_workout.id)
+		self.assertEqual(old_diet_detail.status_code, 404)
+		self.assertEqual(old_workout_detail.status_code, 404)
+
+		self.client.force_authenticate(user=trainer_user)
+		trainer_diet_res = self.client.get(reverse("diet-plans-list"))
+		trainer_workout_res = self.client.get(reverse("workouts-list"))
+		self.assertEqual(trainer_diet_res.data["count"], 2)
+		self.assertEqual(trainer_workout_res.data["count"], 2)
+
+		self.client.force_authenticate(user=self.admin_user)
+		admin_diet_res = self.client.get(reverse("diet-plans-list"))
+		admin_workout_res = self.client.get(reverse("workouts-list"))
+		self.assertEqual(admin_diet_res.data["count"], 2)
+		self.assertEqual(admin_workout_res.data["count"], 2)
+
 
 class TrainerAPITests(TestCase):
 	def setUp(self):

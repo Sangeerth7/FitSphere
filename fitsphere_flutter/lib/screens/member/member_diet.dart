@@ -15,8 +15,7 @@ class MemberDietScreen extends StatefulWidget {
 class _MemberDietScreenState extends State<MemberDietScreen> {
   bool _loading = true;
   String? _error;
-  List<Map<String, dynamic>> _plans = [];
-  int _selectedPlanIdx = 0;
+  Map<String, dynamic>? _activePlan;
 
   @override
   void initState() {
@@ -27,14 +26,13 @@ class _MemberDietScreenState extends State<MemberDietScreen> {
   Future<void> _loadData() async {
     setState(() {
       _error = null;
-      if (_plans.isEmpty) _loading = true;
+      if (_activePlan == null) _loading = true;
     });
     try {
       final rows = await ApiClient.instance.fetchAll('diet-plans/');
       if (!mounted) return;
       setState(() {
-        _plans = rows;
-        if (_selectedPlanIdx >= _plans.length) _selectedPlanIdx = 0;
+        _activePlan = rows.isEmpty ? null : rows.first;
         _loading = false;
       });
     } catch (e) {
@@ -73,7 +71,7 @@ class _MemberDietScreenState extends State<MemberDietScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final activePlan = _plans.isEmpty ? null : _plans[_selectedPlanIdx];
+    final activePlan = _activePlan;
     final meals = ((activePlan?['meals'] as List?) ?? const [])
         .whereType<Map>()
         .map((m) => Map<String, dynamic>.from(m))
@@ -87,7 +85,7 @@ class _MemberDietScreenState extends State<MemberDietScreen> {
           const SectionHeader(
             eyebrow: 'NUTRITION',
             title: 'My Diet',
-            subtitle: 'Personalized daily nutrition and meal plan',
+            subtitle: 'Your current daily nutrition and meal plan',
           ),
           if (_error != null) ...[
             const SizedBox(height: 12),
@@ -107,27 +105,6 @@ class _MemberDietScreenState extends State<MemberDietScreen> {
                   'You do not have an active diet plan assigned yet. Ask your trainer to generate one.',
             )
           else ...[
-            if (_plans.length > 1) ...[
-              SizedBox(
-                height: 38,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: _plans.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 8),
-                  itemBuilder: (context, idx) {
-                    final plan = _plans[idx];
-                    return ChoiceChip(
-                      label: Text((plan['name'] ?? 'Plan ${idx + 1}').toString()),
-                      selected: idx == _selectedPlanIdx,
-                      onSelected: (_) => setState(() => _selectedPlanIdx = idx),
-                      selectedColor: AppColors.primaryLight,
-                      showCheckmark: false,
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(18),

@@ -104,6 +104,14 @@ def _trainer_owns_member(user, member):
     return False
 
 
+def _latest_only_queryset(queryset):
+    """Restrict a pre-ordered queryset to its single most recent row."""
+    latest_id = queryset.values_list("id", flat=True).first()
+    if latest_id is None:
+        return queryset.none()
+    return queryset.filter(pk=latest_id)
+
+
 class RegisterView(generics.CreateAPIView):
     queryset = User.objects.all()
     serializer_class = RegisterSerializer
@@ -798,13 +806,13 @@ class WorkoutPlanViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         queryset = WorkoutPlan.objects.select_related(
             "member__user", "trainer__user"
-        ).prefetch_related("exercises").order_by("-created_at")
+        ).prefetch_related("exercises").order_by("-created_at", "-id")
         user = self.request.user
         if user.role == "trainer":
             trainer = _related(user, "trainer_profile")
             return queryset.filter(trainer=trainer) if trainer else queryset.none()
         if user.role == "member":
-            return queryset.filter(member__user=user)
+            return _latest_only_queryset(queryset.filter(member__user=user))
         return queryset
 
     def perform_create(self, serializer):
@@ -1027,10 +1035,10 @@ class DietPlanViewSet(viewsets.ModelViewSet):
     permission_classes = [DietPlanPermission]
 
     def get_queryset(self):
-        queryset = DietPlan.objects.select_related("member__user").prefetch_related("meals").order_by("-created_at")
+        queryset = DietPlan.objects.select_related("member__user").prefetch_related("meals").order_by("-created_at", "-id")
         user = self.request.user
         if user.role == "member":
-            return queryset.filter(member__user=user)
+            return _latest_only_queryset(queryset.filter(member__user=user))
         if user.role == "trainer":
             trainer = _related(user, "trainer_profile")
             return queryset.filter(member__assigned_trainer=trainer) if trainer else queryset.none()

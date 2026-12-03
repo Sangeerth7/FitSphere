@@ -110,6 +110,10 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
       final parsed = DateTime.tryParse((a['date'] ?? '').toString());
       if (parsed != null) dayCounts[parsed.weekday - 1] += 1;
     }
+    final hasWorkout = _workouts.isNotEmpty;
+    final activeExerciseCount = hasWorkout
+        ? ((_workouts.first['exercises'] as List?)?.length ?? 0)
+        : 0;
     const labels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
     final todayIdx = DateTime.now().weekday - 1;
     final hasLogs = dayCounts.any((c) => c > 0);
@@ -154,7 +158,11 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
               percent: goalPct,
               metrics: [
                 (label: 'Visits', value: '$presentCount days', dot: AppColors.primary),
-                (label: 'Workouts', value: '${_workouts.length} plans', dot: AppColors.coral),
+                (
+                  label: 'Workout',
+                  value: hasWorkout ? '$activeExerciseCount moves' : 'None',
+                  dot: AppColors.coral,
+                ),
                 (
                   label: 'Weight',
                   value: currentWeight != null ? '$currentWeight kg' : '—',
@@ -171,7 +179,7 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
                 (
                   icon: Icons.fitness_center_outlined,
                   label: 'Start Workout',
-                  subtitle: '${_workouts.length} split',
+                  subtitle: hasWorkout ? '$activeExerciseCount exercises' : 'No routine',
                   color: AppColors.primaryDark,
                   bg: AppColors.primaryLight,
                   onTap: () => widget.onSelectTab(1),
@@ -233,8 +241,8 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
                 ),
                 StatCard(
                   icon: Icons.fitness_center_outlined,
-                  label: 'Workout Plans',
-                  value: '${_workouts.length}',
+                  label: 'Workout Plan',
+                  value: hasWorkout ? 'Active' : 'None',
                   color: AppColors.violet,
                   bg: AppColors.violetBg,
                   onTap: () => widget.onSelectTab(1),
