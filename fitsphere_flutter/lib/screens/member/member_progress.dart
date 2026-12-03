@@ -7,6 +7,34 @@ import '../../services/api_client.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
 
+class _MetricSpec {
+  const _MetricSpec({
+    required this.key,
+    required this.label,
+    required this.unit,
+    required this.color,
+  });
+
+  final String key;
+  final String label;
+  final String unit;
+  final Color color;
+}
+
+const _metrics = [
+  _MetricSpec(key: 'weight', label: 'Weight', unit: 'kg', color: AppColors.primary),
+  _MetricSpec(key: 'bmi', label: 'BMI', unit: '', color: AppColors.violet),
+  _MetricSpec(key: 'body_fat_pct', label: 'Body Fat', unit: '%', color: AppColors.coral),
+  _MetricSpec(key: 'waist_cm', label: 'Waist', unit: 'cm', color: AppColors.amber),
+];
+
+const _ranges = [
+  (key: '30', label: '30D'),
+  (key: '90', label: '90D'),
+  (key: '180', label: '6M'),
+  (key: 'all', label: 'All'),
+];
+
 class MemberProgressScreen extends StatefulWidget {
   const MemberProgressScreen({super.key});
 
@@ -19,8 +47,9 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
   String? _error;
   String? _message;
   Map<String, dynamic>? _profile;
-  List<Map<String, dynamic>> _attendance = [];
   Map<String, dynamic>? _summary;
+  String _selectedRange = 'all';
+  String _selectedMetricKey = 'weight';
 
   @override
   void initState() {
@@ -34,17 +63,17 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
       if (_profile == null && _summary == null) _loading = true;
     });
     try {
+      final queryParams =
+          _selectedRange == 'all' ? null : {'days': _selectedRange};
       final results = await Future.wait([
         ApiClient.instance.dio.get('me/'),
-        ApiClient.instance.fetchAll('attendance/'),
-        ApiClient.instance.dio.get('progress/summary/'),
+        ApiClient.instance.dio.get('progress/summary/', queryParameters: queryParams),
       ]);
       if (!mounted) return;
       final meData = (results[0] as dynamic).data as Map<String, dynamic>? ?? {};
-      final progData = (results[2] as dynamic).data as Map<String, dynamic>? ?? {};
+      final progData = (results[1] as dynamic).data as Map<String, dynamic>? ?? {};
       setState(() {
         _profile = meData['member'] as Map<String, dynamic>?;
-        _attendance = results[1] as List<Map<String, dynamic>>;
         _summary = progData;
         _loading = false;
       });
@@ -57,54 +86,49 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
     }
   }
 
-  int _calculateStreak(List<Map<String, dynamic>> records) {
-    final presentDates = records
-        .where((a) => a['status'] == 'present' && a['date'] != null)
-        .map((a) => a['date'].toString().substring(0, 10))
-        .toSet()
-        .toList()
-      ..sort((a, b) => b.compareTo(a));
-    if (presentDates.isEmpty) return 0;
-
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    var current = DateTime.tryParse(presentDates.first);
-    if (current == null || today.difference(current).inDays > 1) return 0;
-
-    var streak = 1;
-    for (var i = 1; i < presentDates.length; i++) {
-      final prev = DateTime.tryParse(presentDates[i]);
-      if (prev == null) break;
-      if (current!.difference(prev).inDays == 1) {
-        streak += 1;
-        current = prev;
-      } else {
-        break;
-      }
-    }
-    return streak;
+  String _formatSigned(dynamic val, [String unit = '']) {
+    if (val == null) return '—';
+    final numVal = double.tryParse(val.toString());
+    if (numVal == null) return '—';
+    final prefix = numVal > 0 ? '+' : '';
+    return '$prefix${numVal.toStringAsFixed(1)}${unit.isNotEmpty ? ' $unit' : ''}';
   }
 
-  Future<void> _openLogSheet() async {
+  Future<void> _openLogSheet({Map<String, dynamic>? existing}) async {
     if (_profile?['id'] == null) {
       setState(() => _error = 'Member profile is not linked yet.');
       return;
     }
 
+    final isEditing = existing != null;
     final dateCtrl = TextEditingController(
-      text: DateTime.now().toIso8601String().split('T').first,
+      text: (existing?['recorded_at'] ?? DateTime.now().toIso8601String().split('T').first)
+          .toString(),
     );
     final weightCtrl = TextEditingController(
-      text: (_profile?['weight'] ?? '').toString(),
+      text: (existing?['weight'] ?? _profile?['weight'] ?? '').toString(),
     );
     final heightCtrl = TextEditingController(
-      text: (_profile?['height'] ?? '').toString(),
+      text: (existing?['height'] ?? _profile?['height'] ?? '').toString(),
     );
-    final bfCtrl = TextEditingController();
-    final waistCtrl = TextEditingController();
-    final chestCtrl = TextEditingController();
-    final armsCtrl = TextEditingController();
-    final notesCtrl = TextEditingController();
+    final bfCtrl = TextEditingController(
+      text: (existing?['body_fat_pct'] ?? '').toString(),
+    );
+    final waistCtrl = TextEditingController(
+      text: (existing?['waist_cm'] ?? '').toString(),
+    );
+    final chestCtrl = TextEditingController(
+      text: (existing?['chest_cm'] ?? '').toString(),
+    );
+    final hipsCtrl = TextEditingController(
+      text: (existing?['hips_cm'] ?? '').toString(),
+    );
+    final armsCtrl = TextEditingController(
+      text: (existing?['arms_cm'] ?? '').toString(),
+    );
+    final notesCtrl = TextEditingController(
+      text: (existing?['notes'] ?? '').toString(),
+    );
 
     var saving = false;
     String? modalError;
@@ -132,10 +156,10 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
                 children: [
                   Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
-                          'Log Measurements',
-                          style: TextStyle(
+                          isEditing ? 'Edit Measurement' : 'Log Measurements',
+                          style: const TextStyle(
                             fontSize: 19,
                             fontWeight: FontWeight.w800,
                             color: AppColors.text,
@@ -205,6 +229,18 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
                           decoration: const InputDecoration(labelText: 'Chest (cm)'),
                         ),
                       ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: hipsCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(labelText: 'Hips (cm)'),
+                        ),
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: TextField(
@@ -250,32 +286,47 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
                                 'weight': w,
                                 'notes': notesCtrl.text.trim(),
                               };
-                              void addOpt(String key, TextEditingController c) {
-                                final v = double.tryParse(c.text.trim());
-                                if (v != null && v > 0) payload[key] = v;
+                              void setOpt(String key, TextEditingController c) {
+                                final raw = c.text.trim();
+                                final v = double.tryParse(raw);
+                                if (v != null && v > 0) {
+                                  payload[key] = v;
+                                } else if (isEditing && raw.isEmpty) {
+                                  payload[key] = null;
+                                }
                               }
 
-                              addOpt('height', heightCtrl);
-                              addOpt('body_fat_pct', bfCtrl);
-                              addOpt('waist_cm', waistCtrl);
-                              addOpt('chest_cm', chestCtrl);
-                              addOpt('arms_cm', armsCtrl);
+                              setOpt('height', heightCtrl);
+                              setOpt('body_fat_pct', bfCtrl);
+                              setOpt('waist_cm', waistCtrl);
+                              setOpt('chest_cm', chestCtrl);
+                              setOpt('hips_cm', hipsCtrl);
+                              setOpt('arms_cm', armsCtrl);
 
-                              await ApiClient.instance.dio.post(
-                                'progress/',
-                                data: payload,
-                              );
+                              if (isEditing) {
+                                await ApiClient.instance.dio.patch(
+                                  'progress/${existing['id']}/',
+                                  data: payload,
+                                );
+                              } else {
+                                await ApiClient.instance.dio.post(
+                                  'progress/',
+                                  data: payload,
+                                );
+                              }
                               if (!ctx.mounted) return;
                               Navigator.pop(ctx);
                               if (!mounted) return;
-                              setState(() => _message = 'Progress measurement logged!');
+                              setState(() => _message = isEditing
+                                  ? 'Progress measurement updated!'
+                                  : 'Progress measurement logged!');
                               await _loadData();
                             } catch (e) {
                               setSheetState(() {
                                 saving = false;
                                 modalError = errorText(
                                   e,
-                                  'Could not log measurement.',
+                                  'Could not save measurement.',
                                 );
                               });
                             }
@@ -289,7 +340,7 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
                               color: Colors.white,
                             ),
                           )
-                        : const Text('Save Measurement'),
+                        : Text(isEditing ? 'Update Measurement' : 'Save Measurement'),
                   ),
                 ],
               ),
@@ -305,6 +356,7 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
     bfCtrl.dispose();
     waistCtrl.dispose();
     chestCtrl.dispose();
+    hipsCtrl.dispose();
     armsCtrl.dispose();
     notesCtrl.dispose();
   }
@@ -349,6 +401,16 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
     final recentDesc = series.reversed.toList();
+    final attendance = (_summary?['attendance'] as Map?)?.cast<String, dynamic>() ?? {};
+    final latestLog = (_summary?['latest'] as Map?)?.cast<String, dynamic>();
+
+    final activeMetric = _metrics.firstWhere(
+      (m) => m.key == _selectedMetricKey,
+      orElse: () => _metrics.first,
+    );
+    final chartPoints = series
+        .where((e) => e[activeMetric.key] != null && double.tryParse('${e[activeMetric.key]}') != null)
+        .toList();
 
     final heightCm = asDouble(_profile?['height']);
     final weightKg = asDouble(_profile?['weight']);
@@ -373,17 +435,26 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
       }
     }
 
-    final sessionsAttended =
-        _attendance.where((a) => a['status'] == 'present').length;
-    final streak = _calculateStreak(_attendance);
+    final sessionsAttended = attendance['total_present'] ?? 0;
+    final streak = attendance['current_streak'] ?? 0;
+    final bestStreak = attendance['best_streak'] ?? 0;
     final weightChange = _summary?['weight_change'];
+    final totalEntries = (_summary?['total_entries'] as num?)?.toInt() ?? series.length;
+
+    final deltas = [
+      (label: 'Body Fat', val: latestLog?['body_fat_pct'], suffix: '%', delta: _summary?['body_fat_change']),
+      (label: 'Waist', val: latestLog?['waist_cm'], suffix: 'cm', delta: _summary?['waist_change']),
+      (label: 'Chest', val: latestLog?['chest_cm'], suffix: 'cm', delta: _summary?['chest_change']),
+      (label: 'Arms', val: latestLog?['arms_cm'], suffix: 'cm', delta: _summary?['arms_change']),
+      (label: 'Hips', val: latestLog?['hips_cm'], suffix: 'cm', delta: _summary?['hips_change']),
+    ].where((d) => d.val != null).toList();
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('My Progress'),
         actions: [
           TextButton.icon(
-            onPressed: _openLogSheet,
+            onPressed: () => _openLogSheet(),
             icon: const Icon(Icons.add),
             label: const Text('Log'),
           ),
@@ -397,11 +468,11 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
             SectionHeader(
               eyebrow: 'BODY METRICS & TRENDS',
               title: 'Progress Tracker',
-              subtitle: 'Weight history, BMI assessment, and body measurements',
+              subtitle: 'Weight trends, BMI assessment, tape deltas & streaks',
               trailing: ElevatedButton.icon(
-                onPressed: _openLogSheet,
+                onPressed: () => _openLogSheet(),
                 icon: const Icon(Icons.add, size: 18),
-                label: const Text('Log Weight'),
+                label: const Text('Log Entry'),
                 style: ElevatedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   minimumSize: Size.zero,
@@ -438,7 +509,7 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
                   Expanded(
                     child: StatCard(
                       icon: Icons.local_fire_department_outlined,
-                      label: 'Day Streak',
+                      label: 'Streak (Best ${bestStreak}d)',
                       value: '${streak}d',
                       color: AppColors.violet,
                       bg: AppColors.violetBg,
@@ -449,30 +520,70 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
                     child: StatCard(
                       icon: Icons.monitor_weight_outlined,
                       label: 'Change',
-                      value: weightChange == null
-                          ? '—'
-                          : '${asDouble(weightChange) > 0 ? '+' : ''}$weightChange kg',
+                      value: _formatSigned(weightChange, 'kg'),
                       color: AppColors.amber,
                       bg: AppColors.amberBg,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 16),
+              SizedBox(
+                height: 36,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _ranges.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (_, idx) {
+                    final r = _ranges[idx];
+                    return ChoiceChip(
+                      label: Text(r.label),
+                      selected: _selectedRange == r.key,
+                      onSelected: (_) {
+                        setState(() => _selectedRange = r.key);
+                        _loadData();
+                      },
+                      selectedColor: AppColors.primaryLight,
+                      showCheckmark: false,
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 36,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _metrics.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (_, idx) {
+                    final m = _metrics[idx];
+                    return ChoiceChip(
+                      label: Text(m.label),
+                      selected: _selectedMetricKey == m.key,
+                      onSelected: (_) => setState(() => _selectedMetricKey = m.key),
+                      selectedColor: AppColors.coralLight,
+                      showCheckmark: false,
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 12),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    'Weight Trend Chart',
-                    style: TextStyle(
+                  Text(
+                    '${activeMetric.label} Trend Chart',
+                    style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
                       color: AppColors.text,
                     ),
                   ),
-                  if (_summary?['current_weight'] != null)
+                  if (chartPoints.isNotEmpty)
                     AppBadge(
-                      label: 'Now ${_summary!['current_weight']} kg',
+                      label:
+                          'Now ${chartPoints.last[activeMetric.key]}${activeMetric.unit.isNotEmpty ? ' ${activeMetric.unit}' : ''}',
                       tone: BadgeTone.green,
                     ),
                 ],
@@ -481,32 +592,34 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
-                  child: series.isEmpty
-                      ? const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 16),
+                  child: chartPoints.isEmpty
+                      ? Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 16),
                           child: Text(
-                            'Tap "Log Weight" above to track your weight & BMI trend over time.',
+                            'No ${activeMetric.label.toLowerCase()} measurements recorded in this timeframe.',
                             textAlign: TextAlign.center,
-                            style: TextStyle(color: AppColors.textMuted),
+                            style: const TextStyle(color: AppColors.textMuted),
                           ),
                         )
                       : Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             SizedBox(
-                              height: 170,
+                              height: 175,
                               child: CustomPaint(
-                                painter: _WeightTrendPainter(
-                                  series.length > 8
-                                      ? series.sublist(series.length - 8)
-                                      : series,
+                                painter: _MetricTrendPainter(
+                                  points: chartPoints.length > 10
+                                      ? chartPoints.sublist(chartPoints.length - 10)
+                                      : chartPoints,
+                                  metricKey: activeMetric.key,
+                                  lineColor: activeMetric.color,
                                 ),
                                 child: const SizedBox.expand(),
                               ),
                             ),
                             const SizedBox(height: 10),
                             Text(
-                              'Showing last ${math.min(8, series.length)} log(s) · Start ${_summary?['starting_weight'] ?? '—'} kg → Now ${_summary?['current_weight'] ?? '—'} kg',
+                              'Last ${math.min(10, chartPoints.length)} log(s) · Start ${chartPoints.first[activeMetric.key]}${activeMetric.unit} → Now ${chartPoints.last[activeMetric.key]}${activeMetric.unit}',
                               textAlign: TextAlign.center,
                               style: const TextStyle(
                                 fontSize: 12,
@@ -519,7 +632,7 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
               ),
               const SizedBox(height: 18),
               const Text(
-                'Body Mass Index & Baseline',
+                'Body Mass Index & Snapshot',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w800,
@@ -587,32 +700,126 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
                           ),
                         ],
                       ),
+                      if (bmiVal != null) ...[
+                        const SizedBox(height: 10),
+                        LayoutBuilder(
+                          builder: (_, constraints) {
+                            final norm = ((bmiVal! - 15) / 20).clamp(0.0, 1.0);
+                            return Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                Container(
+                                  height: 10,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(999),
+                                    gradient: const LinearGradient(
+                                      colors: [
+                                        AppColors.amber,
+                                        AppColors.primary,
+                                        AppColors.rose,
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  left: (constraints.maxWidth - 14) * norm,
+                                  top: -3,
+                                  child: Container(
+                                    width: 14,
+                                    height: 14,
+                                    decoration: BoxDecoration(
+                                      color: AppColors.text,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(color: Colors.white, width: 2),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ],
+                      if (deltas.isNotEmpty) ...[
+                        const SizedBox(height: 16),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: deltas.map((d) {
+                            return Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: AppColors.bg,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: AppColors.border),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    d.label,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: AppColors.textMuted,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${d.val} ${d.suffix}',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13.5,
+                                      color: AppColors.text,
+                                    ),
+                                  ),
+                                  if (d.delta != null)
+                                    Text(
+                                      _formatSigned(d.delta, d.suffix),
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.primaryDark,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
                     ],
                   ),
                 ),
               ),
               const SizedBox(height: 18),
-              const Text(
-                'Measurement History',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.text,
-                ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Measurement History (${recentDesc.length}${totalEntries > recentDesc.length ? ' of $totalEntries' : ''})',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.text,
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 10),
               if (recentDesc.isEmpty)
-                const EmptyCard(
+                EmptyCard(
                   icon: Icons.straighten_outlined,
-                  title: 'No Logged Measurements',
-                  description: 'Record weight, body fat %, or tape measurements anytime.',
+                  title: totalEntries > 0 ? 'No Logs in Range' : 'No Logged Measurements',
+                  description: totalEntries > 0
+                      ? 'Switch timeframe to All to inspect older measurements.'
+                      : 'Record weight, body fat %, or tape measurements anytime.',
                 )
               else
                 ...recentDesc.map((entry) {
                   final extras = <String>[
+                    if (entry['bmi'] != null) 'BMI ${entry['bmi']}',
                     if (entry['body_fat_pct'] != null) 'BF ${entry['body_fat_pct']}%',
                     if (entry['waist_cm'] != null) 'Waist ${entry['waist_cm']}cm',
                     if (entry['chest_cm'] != null) 'Chest ${entry['chest_cm']}cm',
+                    if (entry['hips_cm'] != null) 'Hips ${entry['hips_cm']}cm',
                     if (entry['arms_cm'] != null) 'Arms ${entry['arms_cm']}cm',
                   ];
                   return Padding(
@@ -656,9 +863,18 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
                               ),
                           ],
                         ),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.delete_outline, color: AppColors.rose),
-                          onPressed: () => _deleteLog(entry),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.edit_outlined, color: AppColors.primaryDark),
+                              onPressed: () => _openLogSheet(existing: entry),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline, color: AppColors.rose),
+                              onPressed: () => _deleteLog(entry),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -672,10 +888,16 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
   }
 }
 
-class _WeightTrendPainter extends CustomPainter {
-  _WeightTrendPainter(this.points);
+class _MetricTrendPainter extends CustomPainter {
+  _MetricTrendPainter({
+    required this.points,
+    required this.metricKey,
+    required this.lineColor,
+  });
 
   final List<Map<String, dynamic>> points;
+  final String metricKey;
+  final Color lineColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -687,10 +909,12 @@ class _WeightTrendPainter extends CustomPainter {
     final chartW = size.width - sidePad * 2;
     final chartH = math.max(20.0, size.height - topPad - bottomPad);
 
-    final weights = points.map((p) => asDouble(p['weight'])).toList();
-    final minW = weights.reduce(math.min);
-    final maxW = weights.reduce(math.max);
-    final span = math.max(1.0, maxW - minW);
+    final values = points.map((p) => asDouble(p[metricKey])).toList();
+    final minV = values.reduce(math.min);
+    final maxV = values.reduce(math.max);
+    final span = math.max(0.5, maxV - minV);
+    final minIdx = values.indexOf(minV);
+    final maxIdx = values.indexOf(maxV);
 
     final gridPaint = Paint()
       ..color = AppColors.border
@@ -709,7 +933,7 @@ class _WeightTrendPainter extends CustomPainter {
       final x = points.length == 1
           ? sidePad + chartW / 2
           : sidePad + (chartW * i / (points.length - 1));
-      final norm = (weights[i] - minW) / span;
+      final norm = (values[i] - minV) / span;
       final y = points.length == 1
           ? topPad + chartH / 2
           : topPad + chartH - (norm * chartH);
@@ -729,8 +953,8 @@ class _WeightTrendPainter extends CustomPainter {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            AppColors.primary.withValues(alpha: 0.28),
-            AppColors.primary.withValues(alpha: 0.02),
+            lineColor.withValues(alpha: 0.28),
+            lineColor.withValues(alpha: 0.02),
           ],
         ).createShader(Rect.fromLTWH(sidePad, topPad, chartW, chartH));
       canvas.drawPath(areaPath, areaPaint);
@@ -740,7 +964,7 @@ class _WeightTrendPainter extends CustomPainter {
         linePath.lineTo(coords[i].dx, coords[i].dy);
       }
       final linePaint = Paint()
-        ..color = AppColors.primary
+        ..color = lineColor
         ..strokeWidth = 2.6
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round
@@ -750,45 +974,56 @@ class _WeightTrendPainter extends CustomPainter {
 
     final dotFill = Paint()..color = AppColors.surface;
     final dotStroke = Paint()
-      ..color = AppColors.primaryDark
+      ..color = lineColor
       ..strokeWidth = 2.5
       ..style = PaintingStyle.stroke;
 
     for (var i = 0; i < coords.length; i++) {
       final c = coords[i];
-      canvas.drawCircle(c, 5, dotFill);
-      canvas.drawCircle(c, 5, dotStroke);
+      canvas.drawCircle(c, i == coords.length - 1 ? 5.5 : 4.5, dotFill);
+      canvas.drawCircle(c, i == coords.length - 1 ? 5.5 : 4.5, dotStroke);
 
-      final wText = TextPainter(
-        text: TextSpan(
-          text: '${weights[i]}',
-          style: const TextStyle(
-            fontSize: 10.5,
-            fontWeight: FontWeight.w700,
-            color: AppColors.primaryDark,
+      final showLabel = points.length <= 6 ||
+          i == 0 ||
+          i == points.length - 1 ||
+          i == minIdx ||
+          i == maxIdx;
+      if (showLabel) {
+        final wText = TextPainter(
+          text: TextSpan(
+            text: values[i].toStringAsFixed(1),
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              color: lineColor,
+            ),
           ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      wText.paint(canvas, Offset(c.dx - wText.width / 2, c.dy - 18));
+          textDirection: TextDirection.ltr,
+        )..layout();
+        wText.paint(canvas, Offset(c.dx - wText.width / 2, c.dy - 18));
+      }
 
-      final rawDate = (points[i]['recorded_at'] ?? '').toString();
-      final shortDate = rawDate.length >= 10 ? rawDate.substring(5, 10) : rawDate;
-      final dText = TextPainter(
-        text: TextSpan(
-          text: shortDate,
-          style: const TextStyle(
-            fontSize: 10,
-            color: AppColors.textMuted,
+      if (points.length <= 6 || i == 0 || i == points.length - 1 || i % 2 == 0) {
+        final rawDate = (points[i]['recorded_at'] ?? '').toString();
+        final shortDate = rawDate.length >= 10 ? rawDate.substring(5, 10) : rawDate;
+        final dText = TextPainter(
+          text: TextSpan(
+            text: shortDate,
+            style: const TextStyle(
+              fontSize: 10,
+              color: AppColors.textMuted,
+            ),
           ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      dText.paint(canvas, Offset(c.dx - dText.width / 2, topPad + chartH + 8));
+          textDirection: TextDirection.ltr,
+        )..layout();
+        dText.paint(canvas, Offset(c.dx - dText.width / 2, topPad + chartH + 8));
+      }
     }
   }
 
   @override
-  bool shouldRepaint(covariant _WeightTrendPainter oldDelegate) =>
-      oldDelegate.points != points;
+  bool shouldRepaint(covariant _MetricTrendPainter oldDelegate) =>
+      oldDelegate.points != points ||
+      oldDelegate.metricKey != metricKey ||
+      oldDelegate.lineColor != lineColor;
 }

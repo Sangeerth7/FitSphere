@@ -112,6 +112,75 @@ def _latest_only_queryset(queryset):
     return queryset.filter(pk=latest_id)
 
 
+def _sync_member_latest_measurements(member):
+    """Keep Member weight/height aligned with their newest progress entry."""
+    latest = member.progress_logs.order_by("-recorded_at", "-id").first()
+    if latest is None:
+        return
+    update_fields = ["weight"]
+    member.weight = latest.weight
+    if latest.height is not None:
+        member.height = latest.height
+        update_fields.append("height")
+    member.save(update_fields=update_fields)
+
+
+def _metric_delta(logs, attr):
+    vals = [getattr(item, attr) for item in logs if getattr(item, attr) is not None]
+    if len(vals) < 2:
+        return None
+    return str((vals[-1] - vals[0]).quantize(Decimal("0.01")))
+
+
+def _attendance_progress_stats(member):
+    """Compute attendance totals and daily streak metrics for a member."""
+    if member is None:
+        return None
+    unique_dates = sorted(
+        set(
+            Attendance.objects.filter(member=member, status="present")
+            .values_list("date", flat=True)
+        )
+    )
+    if not unique_dates:
+        return {
+            "total_present": 0,
+            "last_30_days": 0,
+            "current_streak": 0,
+            "best_streak": 0,
+        }
+
+    today = timezone.localdate()
+    cutoff_30 = today - timedelta(days=29)
+    last_30_days = sum(1 for d in unique_dates if d >= cutoff_30)
+
+    best_streak = 1
+    run = 1
+    for i in range(1, len(unique_dates)):
+        if (unique_dates[i] - unique_dates[i - 1]).days == 1:
+            run += 1
+            if run > best_streak:
+                best_streak = run
+        else:
+            run = 1
+
+    current_streak = 0
+    if (today - unique_dates[-1]).days <= 1:
+        current_streak = 1
+        for i in range(len(unique_dates) - 1, 0, -1):
+            if (unique_dates[i] - unique_dates[i - 1]).days == 1:
+                current_streak += 1
+            else:
+                break
+
+    return {
+        "total_present": len(unique_dates),
+        "last_30_days": last_30_days,
+        "current_streak": current_streak,
+        "best_streak": best_streak,
+    }
+
+
 class RegisterView(generics.CreateAPIView):
     queryset = User.objects.all()
     serializer_class = RegisterSerializer
@@ -1092,14 +1161,7 @@ class ProgressLogViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("You can only log progress for your assigned members.")
 
         log = serializer.save(recorded_by=user)
-        latest = member.progress_logs.order_by("-recorded_at", "-id").first()
-        if latest and latest.id == log.id:
-            update_fields = ["weight"]
-            member.weight = log.weight
-            if log.height is not None:
-                member.height = log.height
-                update_fields.append("height")
-            member.save(update_fields=update_fields)
+        _sync_member_latest_measurements(log.member)
 
     def perform_update(self, serializer):
         user = self.request.user
@@ -1108,38 +1170,92 @@ class ProgressLogViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("You can only edit your own progress logs.")
         if user.role == "trainer" and not _trainer_owns_member(user, member):
             raise PermissionDenied("You can only edit progress logs for your assigned members.")
-        serializer.save()
+        log = serializer.save()
+        _sync_member_latest_measurements(log.member)
 
     def perform_destroy(self, instance):
         user = self.request.user
-        if user.role == "member" and instance.member.user_id != user.id:
+        member = instance.member
+        if user.role == "member" and member.user_id != user.id:
             raise PermissionDenied("You can only delete your own progress logs.")
-        if user.role == "trainer" and not _trainer_owns_member(user, instance.member):
+        if user.role == "trainer" and not _trainer_owns_member(user, member):
             raise PermissionDenied("You can only delete progress logs for your assigned members.")
         instance.delete()
+        _sync_member_latest_measurements(member)
 
     @action(detail=False, methods=["get"], url_path="summary")
     def summary(self, request):
-        logs = list(self.get_queryset())
+        base_qs = self.get_queryset()
+        total_entries = base_qs.count()
+
+        days_param = (request.query_params.get("days") or "").strip().lower()
+        days_value = "all"
+        window_qs = base_qs
+        if days_param and days_param != "all":
+            try:
+                parsed_days = int(days_param)
+            except ValueError as exc:
+                raise ValidationError({"days": "Use a positive number of days or 'all'."}) from exc
+            if parsed_days <= 0 or parsed_days > 3650:
+                raise ValidationError({"days": "Days filter must be between 1 and 3650."})
+            days_value = parsed_days
+            cutoff = timezone.localdate() - timedelta(days=parsed_days - 1)
+            window_qs = base_qs.filter(recorded_at__gte=cutoff)
+
+        member_obj = None
+        if request.user.role == "member":
+            member_obj = _related(request.user, "member_profile")
+        elif request.query_params.get("member"):
+            member_obj = Member.objects.filter(pk=request.query_params["member"]).first()
+
+        attendance_stats = _attendance_progress_stats(member_obj)
+
+        logs = list(window_qs)
         if not logs:
             return Response({
                 "count": 0,
+                "total_entries": total_entries,
+                "days": days_value,
                 "latest": None,
                 "starting_weight": None,
                 "current_weight": None,
                 "weight_change": None,
+                "min_weight": None,
+                "max_weight": None,
+                "avg_weight": None,
+                "bmi_change": None,
+                "body_fat_change": None,
+                "waist_change": None,
+                "chest_change": None,
+                "arms_change": None,
+                "hips_change": None,
+                "attendance": attendance_stats,
                 "series": [],
             })
 
         first_log = logs[0]
         latest_log = logs[-1]
+        weights = [log.weight for log in logs]
         weight_change = (latest_log.weight - first_log.weight).quantize(Decimal("0.01"))
+        avg_weight = (sum(weights) / Decimal(len(weights))).quantize(Decimal("0.01"))
         return Response({
             "count": len(logs),
+            "total_entries": total_entries,
+            "days": days_value,
             "latest": self.get_serializer(latest_log).data,
             "starting_weight": str(first_log.weight),
             "current_weight": str(latest_log.weight),
             "weight_change": str(weight_change),
+            "min_weight": str(min(weights)),
+            "max_weight": str(max(weights)),
+            "avg_weight": str(avg_weight),
+            "bmi_change": _metric_delta(logs, "bmi"),
+            "body_fat_change": _metric_delta(logs, "body_fat_pct"),
+            "waist_change": _metric_delta(logs, "waist_cm"),
+            "chest_change": _metric_delta(logs, "chest_cm"),
+            "arms_change": _metric_delta(logs, "arms_cm"),
+            "hips_change": _metric_delta(logs, "hips_cm"),
+            "attendance": attendance_stats,
             "series": self.get_serializer(logs, many=True).data,
         })
 

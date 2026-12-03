@@ -1309,6 +1309,75 @@ class SecurityAndCoreLogicTests(TestCase):
 		self.assertEqual(summary.status_code, 200)
 		self.assertEqual(summary.data["current_weight"], "72.00")
 		self.assertGreaterEqual(summary.data["count"], 1)
+		self.assertIn("attendance", summary.data)
+		self.assertIn("avg_weight", summary.data)
+
+	def test_progress_edit_delete_syncs_member_weight_and_supports_days_filter(self):
+		self.client.force_authenticate(user=self.member1_user)
+		today = timezone.localdate()
+		ProgressLog.objects.create(
+			member=self.member1,
+			recorded_at=today - timedelta(days=60),
+			weight=Decimal("78.00"),
+			waist_cm=Decimal("86.00"),
+		)
+		mid_res = self.client.post(
+			reverse("progress-list"),
+			{
+				"member": self.member1.id,
+				"recorded_at": (today - timedelta(days=5)).isoformat(),
+				"weight": "75.00",
+				"waist_cm": "83.00",
+			},
+			format="json",
+		)
+		latest_res = self.client.post(
+			reverse("progress-list"),
+			{
+				"member": self.member1.id,
+				"recorded_at": today.isoformat(),
+				"weight": "74.00",
+				"waist_cm": "82.00",
+			},
+			format="json",
+		)
+		self.assertEqual(mid_res.status_code, 201)
+		self.assertEqual(latest_res.status_code, 201)
+		Attendance.objects.create(
+			member=self.member1,
+			date=today - timedelta(days=1),
+			check_in="09:00:00",
+			status="present",
+		)
+		Attendance.objects.create(
+			member=self.member1,
+			date=today,
+			check_in="09:00:00",
+			status="present",
+		)
+
+		patch_res = self.client.patch(
+			reverse("progress-detail", kwargs={"pk": latest_res.data["id"]}),
+			{"weight": "73.20"},
+			format="json",
+		)
+		self.assertEqual(patch_res.status_code, 200)
+		self.member1.refresh_from_db()
+		self.assertEqual(self.member1.weight, Decimal("73.20"))
+
+		filtered = self.client.get(reverse("progress-summary"), {"days": 30})
+		self.assertEqual(filtered.status_code, 200)
+		self.assertEqual(filtered.data["count"], 2)
+		self.assertEqual(filtered.data["total_entries"], 3)
+		self.assertEqual(filtered.data["weight_change"], "-1.80")
+		self.assertEqual(filtered.data["waist_change"], "-1.00")
+		self.assertEqual(filtered.data["attendance"]["current_streak"], 2)
+		self.assertEqual(filtered.data["attendance"]["total_present"], 2)
+
+		del_res = self.client.delete(reverse("progress-detail", kwargs={"pk": latest_res.data["id"]}))
+		self.assertEqual(del_res.status_code, 204)
+		self.member1.refresh_from_db()
+		self.assertEqual(self.member1.weight, Decimal("75.00"))
 
 	def test_password_change_and_reset_flow(self):
 		self.client.force_authenticate(user=self.member1_user)
