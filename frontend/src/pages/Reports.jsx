@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { FiDownload, FiRefreshCw } from "react-icons/fi";
+import { FiCalendar, FiDownload, FiRefreshCw } from "react-icons/fi";
 import Alert from "../components/ui/Alert";
 import Badge from "../components/ui/Badge";
 import Button from "../components/ui/Button";
@@ -12,18 +12,28 @@ function formatMoney(value) {
   return `₹${Number.isFinite(num) ? num.toLocaleString("en-IN", { maximumFractionDigits: 2 }) : "0"}`;
 }
 
+function formatMonthLabel(ym) {
+  if (!ym || ym === "all") return "All Time";
+  const [y, m] = ym.split("-");
+  const dt = new Date(Number(y), Number(m) - 1, 1);
+  if (Number.isNaN(dt.getTime())) return ym;
+  return dt.toLocaleDateString(undefined, { month: "short", year: "numeric" });
+}
+
 export default function Reports() {
   const [summary, setSummary] = useState(null);
+  const [selectedMonth, setSelectedMonth] = useState("all");
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  const loadSummary = () => {
+  const loadSummary = (monthValue = selectedMonth) => {
     setError("");
     setLoading(true);
+    const params = monthValue && monthValue !== "all" ? { month: monthValue } : {};
     api
-      .get("reports/summary/")
+      .get("reports/summary/", { params })
       .then(({ data }) => setSummary(data))
       .catch((err) => setError(errorText(err, "Could not load gym reports.")))
       .finally(() => setLoading(false));
@@ -31,8 +41,9 @@ export default function Reports() {
 
   useEffect(() => {
     let active = true;
+    const params = selectedMonth && selectedMonth !== "all" ? { month: selectedMonth } : {};
     api
-      .get("reports/summary/")
+      .get("reports/summary/", { params })
       .then(({ data }) => {
         if (active) setSummary(data);
       })
@@ -45,28 +56,33 @@ export default function Reports() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [selectedMonth]);
 
-  const downloadCsv = async (type, label) => {
-    setExporting(type);
+  const downloadCsv = async (type, label, overrideMonth = selectedMonth) => {
+    const key = `${type}:${overrideMonth || "all"}`;
+    setExporting(key);
     setError("");
     setMessage("");
     try {
+      const params = { type };
+      if (overrideMonth && overrideMonth !== "all") {
+        params.month = overrideMonth;
+      }
       const response = await api.get("reports/export/", {
-        params: { type },
+        params,
         responseType: "blob",
       });
       const blob = new Blob([response.data], { type: "text/csv;charset=utf-8;" });
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement("a");
-      const dateTag = summary?.generated_on || "report";
+      const tag = overrideMonth && overrideMonth !== "all" ? overrideMonth : "all";
       link.href = url;
-      link.setAttribute("download", `fitsphere_${type}_${dateTag}.csv`);
+      link.setAttribute("download", `fitsphere_${type}_${tag}.csv`);
       document.body.appendChild(link);
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-      setMessage(`${label} CSV downloaded.`);
+      setMessage(`${label} CSV (${formatMonthLabel(tag)}) downloaded.`);
     } catch (err) {
       setError(errorText(err, `Could not export ${label} CSV.`));
     } finally {
@@ -77,27 +93,39 @@ export default function Reports() {
   const revenue = summary?.revenue || {};
   const memberships = summary?.memberships || {};
   const operations = summary?.operations || {};
-  const byMethod = revenue.by_method || [];
+  const byMethod = Array.isArray(revenue.by_method) ? revenue.by_method : [];
   const planBreakdown = memberships.plan_breakdown || [];
+  const monthlyBreakdown = summary?.monthly_breakdown || [];
+  const availableMonths = summary?.available_months || [];
+  const currentYm = new Date().toISOString().slice(0, 7);
 
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow="Admin Analytics"
-        title="Reports & CSV Exports"
+        title="Monthly Reports & CSV Exports"
         description={
           summary?.generated_on
-            ? `Live financial, retention & operations snapshot as of ${summary.generated_on}.`
-            : "Live revenue breakdown, plan mix, operations metrics & downloadable CSV records."
+            ? `Showing ${formatMonthLabel(selectedMonth)} metrics · Snapshot as of ${summary.generated_on}.`
+            : "Per-month revenue, enrollments, attendance & downloadable CSV exports."
         }
         action={
           <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" onClick={loadSummary} loading={loading}>
+            <Button variant="secondary" size="sm" onClick={() => loadSummary(selectedMonth)} loading={loading}>
               <FiRefreshCw size={13} /> Refresh
             </Button>
             <Button
+              variant="coral"
               size="sm"
-              loading={exporting === "payments"}
+              loading={exporting === `monthly:${selectedMonth}`}
+              disabled={Boolean(exporting)}
+              onClick={() => downloadCsv("monthly", "Monthly Summary")}
+            >
+              <FiDownload size={13} /> Monthly Summary CSV
+            </Button>
+            <Button
+              size="sm"
+              loading={exporting === `payments:${selectedMonth}`}
               disabled={Boolean(exporting)}
               onClick={() => downloadCsv("payments", "Payments")}
             >
@@ -106,7 +134,7 @@ export default function Reports() {
             <Button
               variant="secondary"
               size="sm"
-              loading={exporting === "enrollments"}
+              loading={exporting === `enrollments:${selectedMonth}`}
               disabled={Boolean(exporting)}
               onClick={() => downloadCsv("enrollments", "Enrollments")}
             >
@@ -115,7 +143,7 @@ export default function Reports() {
             <Button
               variant="secondary"
               size="sm"
-              loading={exporting === "attendance"}
+              loading={exporting === `attendance:${selectedMonth}`}
               disabled={Boolean(exporting)}
               onClick={() => downloadCsv("attendance", "Attendance")}
             >
@@ -125,11 +153,54 @@ export default function Reports() {
         }
       />
 
+      {/* Month Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-[#e6ece8] bg-white/95 p-4 shadow-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#1d6e64]">
+            <FiCalendar size={14} /> Period Filter:
+          </span>
+          <button
+            type="button"
+            onClick={() => setSelectedMonth("all")}
+            className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+              selectedMonth === "all"
+                ? "bg-[#2a9d8f] text-white shadow-sm"
+                : "bg-[#f4efe8] text-[#4c5e5a] hover:bg-[#e3f4f1]"
+            }`}
+          >
+            All Months
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedMonth(currentYm)}
+            className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+              selectedMonth === currentYm
+                ? "bg-[#2a9d8f] text-white shadow-sm"
+                : "bg-[#f4efe8] text-[#4c5e5a] hover:bg-[#e3f4f1]"
+            }`}
+          >
+            This Month ({formatMonthLabel(currentYm)})
+          </button>
+        </div>
+        <select
+          value={selectedMonth}
+          onChange={(e) => setSelectedMonth(e.target.value)}
+          className="h-9 rounded-full border border-[#dce6e2] bg-white px-4 text-xs font-semibold text-[#162623] outline-none"
+        >
+          <option value="all">All Time Summary</option>
+          {availableMonths.map((ym) => (
+            <option key={ym} value={ym}>
+              {formatMonthLabel(ym)} ({ym})
+            </option>
+          ))}
+        </select>
+      </div>
+
       <Alert variant="success">{message}</Alert>
       <Alert>{error}</Alert>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-3xl border border-[#e6ece8] bg-white p-5 shadow-sm">
+        <div className="rounded-3xl border border-[#e6ece8] bg-white/95 p-5 shadow-sm">
           <p className="text-[11px] font-bold uppercase tracking-wider text-[#7a8b87]">
             Revenue Collected
           </p>
@@ -138,18 +209,18 @@ export default function Reports() {
           </p>
           <p className="mt-1 text-xs text-[#5e716d]">{revenue.paid_count || 0} paid transactions</p>
         </div>
-        <div className="rounded-3xl border border-[#e6ece8] bg-white p-5 shadow-sm">
+        <div className="rounded-3xl border border-[#e6ece8] bg-white/95 p-5 shadow-sm">
           <p className="text-[11px] font-bold uppercase tracking-wider text-[#7a8b87]">
             Pending Dues
           </p>
-          <p className="mt-2 font-display text-2xl font-extrabold text-amber-600">
+          <p className="mt-2 font-display text-2xl font-extrabold text-[#f28466]">
             {formatMoney(revenue.total_pending)}
           </p>
           <p className="mt-1 text-xs text-[#5e716d]">
             {memberships.pending_payment || 0} awaiting verification
           </p>
         </div>
-        <div className="rounded-3xl border border-[#e6ece8] bg-white p-5 shadow-sm">
+        <div className="rounded-3xl border border-[#e6ece8] bg-white/95 p-5 shadow-sm">
           <p className="text-[11px] font-bold uppercase tracking-wider text-[#7a8b87]">
             Active Memberships
           </p>
@@ -160,7 +231,7 @@ export default function Reports() {
             {memberships.expired || 0} expired · {memberships.cancelled || 0} cancelled
           </p>
         </div>
-        <div className="rounded-3xl border border-[#e6ece8] bg-white p-5 shadow-sm">
+        <div className="rounded-3xl border border-[#e6ece8] bg-white/95 p-5 shadow-sm">
           <p className="text-[11px] font-bold uppercase tracking-wider text-[#7a8b87]">
             Expiring (Next 7 Days)
           </p>
@@ -171,26 +242,115 @@ export default function Reports() {
         </div>
       </div>
 
-      <div className="rounded-3xl border border-[#e6ece8] bg-white p-5 shadow-sm">
-        <h2 className="font-display text-base font-bold text-[#162623]">
-          Operations Snapshot (Last 30 Days)
+      {/* Per-Month Details Table + 1-Click Monthly CSV */}
+      <div className="rounded-3xl border border-[#e6ece8] bg-white/95 p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-base font-extrabold text-[#162623]">
+              Per-Month Details &amp; CSV Export
+            </h2>
+            <p className="text-xs text-[#6b7d79]">
+              SQL-aggregated monthly breakdown. Click any month to filter dashboard KPIs, or export that month&apos;s CSV directly.
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={exporting === "monthly:all"}
+            disabled={Boolean(exporting)}
+            onClick={() => downloadCsv("monthly", "All-Months Summary", "all")}
+          >
+            <FiDownload size={13} /> Export All Months CSV
+          </Button>
+        </div>
+
+        {monthlyBreakdown.length === 0 ? (
+          <p className="mt-4 text-sm text-[#7a8b87]">No monthly activity recorded yet.</p>
+        ) : (
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[740px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-[#eff4f1] text-[11px] font-bold uppercase tracking-wider text-[#7a8b87]">
+                  <th className="py-2.5 pr-3">Month</th>
+                  <th className="py-2.5 pr-3">Collected</th>
+                  <th className="py-2.5 pr-3">Pending</th>
+                  <th className="py-2.5 pr-3">Paid Txns</th>
+                  <th className="py-2.5 pr-3">Enrollments</th>
+                  <th className="py-2.5 pr-3">Check-Ins</th>
+                  <th className="py-2.5 pr-3">New Members</th>
+                  <th className="py-2.5 text-right">CSV</th>
+                </tr>
+              </thead>
+              <tbody>
+                {monthlyBreakdown.map((row) => (
+                  <tr
+                    key={row.month}
+                    onClick={() => setSelectedMonth(row.month)}
+                    className={`cursor-pointer border-b border-[#f3f6f4] transition last:border-0 hover:bg-[#f7fbfa] ${
+                      selectedMonth === row.month ? "bg-[#e3f4f1]/45" : ""
+                    }`}
+                  >
+                    <td className="py-3 pr-3 font-bold text-[#162623]">
+                      {row.month_label}{" "}
+                      <span className="text-xs font-normal text-[#7a8b87]">({row.month})</span>
+                    </td>
+                    <td className="py-3 pr-3 font-bold text-[#1d6e64]">
+                      {formatMoney(row.collected)}
+                    </td>
+                    <td className="py-3 pr-3 font-medium text-[#c8563a]">
+                      {formatMoney(row.pending)}
+                    </td>
+                    <td className="py-3 pr-3 text-[#4c5e5a]">{row.paid_transactions}</td>
+                    <td className="py-3 pr-3 text-[#4c5e5a]">{row.enrollments}</td>
+                    <td className="py-3 pr-3 text-[#4c5e5a]">{row.attendance_present}</td>
+                    <td className="py-3 pr-3 text-[#4c5e5a]">{row.new_members}</td>
+                    <td className="py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                      <div className="inline-flex gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={Boolean(exporting)}
+                          onClick={() => downloadCsv("monthly", row.month_label, row.month)}
+                        >
+                          <FiDownload size={12} /> Month
+                        </Button>
+                        <Button
+                          size="sm"
+                          disabled={Boolean(exporting)}
+                          onClick={() => downloadCsv("payments", `${row.month_label} Payments`, row.month)}
+                        >
+                          <FiDownload size={12} /> Payments
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-3xl border border-[#e6ece8] bg-white/95 p-5 shadow-sm">
+        <h2 className="font-display text-base font-extrabold text-[#162623]">
+          Operations Snapshot ({selectedMonth === "all" ? "Last 30 Days" : formatMonthLabel(selectedMonth)})
         </h2>
         <div className="mt-3 flex flex-wrap gap-2">
           <Badge variant="green">Active Members: {operations.active_members || 0}</Badge>
           <Badge variant="slate">Active Trainers: {operations.active_trainers || 0}</Badge>
-          <Badge variant="sky">30d Check-ins: {operations.attendance_present_30d || 0}</Badge>
+          <Badge variant="sky">Check-Ins: {operations.attendance_present_30d || 0}</Badge>
           <Badge variant="amber">Upcoming Sessions: {operations.upcoming_sessions || 0}</Badge>
           <Badge variant="slate">Confirmed Bookings: {operations.total_bookings || 0}</Badge>
         </div>
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <div className="rounded-3xl border border-[#e6ece8] bg-white p-5 shadow-sm">
-          <h2 className="font-display text-base font-bold text-[#162623]">
+        <div className="rounded-3xl border border-[#e6ece8] bg-white/95 p-5 shadow-sm">
+          <h2 className="font-display text-base font-extrabold text-[#162623]">
             Revenue by Payment Method
           </h2>
           {byMethod.length === 0 ? (
-            <p className="mt-3 text-sm text-[#7a8b87]">No paid transactions recorded yet.</p>
+            <p className="mt-3 text-sm text-[#7a8b87]">No paid transactions recorded for this period.</p>
           ) : (
             <div className="mt-3 overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -219,20 +379,20 @@ export default function Reports() {
           )}
         </div>
 
-        <div className="rounded-3xl border border-[#e6ece8] bg-white p-5 shadow-sm">
-          <h2 className="font-display text-base font-bold text-[#162623]">
-            Active Membership Plan Mix
+        <div className="rounded-3xl border border-[#e6ece8] bg-white/95 p-5 shadow-sm">
+          <h2 className="font-display text-base font-extrabold text-[#162623]">
+            Membership Plan Mix
           </h2>
           {planBreakdown.length === 0 ? (
-            <p className="mt-3 text-sm text-[#7a8b87]">No active plan enrollments yet.</p>
+            <p className="mt-3 text-sm text-[#7a8b87]">No plan enrollments for this period.</p>
           ) : (
             <div className="mt-3 overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b border-[#e6ece8] text-xs uppercase text-[#7a8b87]">
                     <th className="py-2 pr-3">Plan</th>
-                    <th className="py-2 pr-3">Active</th>
-                    <th className="py-2 text-right">Plan Value</th>
+                    <th className="py-2 pr-3">Enrollments</th>
+                    <th className="py-2 text-right">Collected</th>
                   </tr>
                 </thead>
                 <tbody>

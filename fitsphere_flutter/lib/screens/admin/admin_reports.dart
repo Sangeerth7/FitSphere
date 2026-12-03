@@ -16,6 +16,7 @@ class AdminReportsScreen extends StatefulWidget {
 class _AdminReportsScreenState extends State<AdminReportsScreen> {
   bool _loading = true;
   String? _exportingType;
+  String _selectedMonth = 'all';
   String? _error;
   String? _message;
   Map<String, dynamic> _summary = {};
@@ -26,13 +27,18 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
     _loadSummary();
   }
 
-  Future<void> _loadSummary() async {
+  Future<void> _loadSummary([String? monthOverride]) async {
+    final targetMonth = monthOverride ?? _selectedMonth;
     setState(() {
+      _selectedMonth = targetMonth;
       _error = null;
       if (_summary.isEmpty) _loading = true;
     });
     try {
-      final res = await ApiClient.instance.dio.get('reports/summary/');
+      final res = await ApiClient.instance.dio.get(
+        'reports/summary/',
+        queryParameters: targetMonth == 'all' ? null : {'month': targetMonth},
+      );
       if (!mounted) return;
       setState(() {
         _summary = Map<String, dynamic>.from(res.data as Map);
@@ -47,7 +53,8 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
     }
   }
 
-  Future<void> _exportCsv(String type, String label) async {
+  Future<void> _exportCsv(String type, String label, {String? monthOverride}) async {
+    final monthParam = monthOverride ?? _selectedMonth;
     setState(() {
       _exportingType = type;
       _error = null;
@@ -56,7 +63,10 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
     try {
       final res = await ApiClient.instance.dio.get<String>(
         'reports/export/',
-        queryParameters: {'type': type},
+        queryParameters: {
+          'type': type,
+          if (monthParam != 'all') 'month': monthParam,
+        },
       );
       if (!mounted) return;
       final csvText = res.data ?? '';
@@ -166,21 +176,61 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
         .whereType<Map>()
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
+    final monthlyBreakdown = ((_summary['monthly_breakdown'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final availableMonths = ((_summary['available_months'] as List?) ?? const [])
+        .map((e) => e.toString())
+        .toList();
 
     return Scaffold(
       appBar: AppBar(title: const Text('Reports & CSV Exports')),
       body: RefreshIndicator(
-        onRefresh: _loadSummary,
+        onRefresh: () => _loadSummary(),
         child: ListView(
           padding: const EdgeInsets.all(18),
           children: [
             SectionHeader(
               eyebrow: 'ADMIN ANALYTICS',
-              title: 'Gym Performance',
+              title: 'Monthly Reports',
               subtitle: _summary['generated_on'] != null
-                  ? 'Snapshot as of ${_summary['generated_on']}'
-                  : 'Revenue, membership retention & attendance reports',
+                  ? 'Period: ${_selectedMonth == 'all' ? 'All Time' : _selectedMonth} · As of ${_summary['generated_on']}'
+                  : 'Revenue, membership retention & monthly CSV exports',
             ),
+            if (availableMonths.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 38,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: const Text('All Months'),
+                        selected: _selectedMonth == 'all',
+                        onSelected: (_) => _loadSummary('all'),
+                        selectedColor: AppColors.primaryLight,
+                        showCheckmark: false,
+                      ),
+                    ),
+                    ...availableMonths.map(
+                      (ym) => Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: Text(ym),
+                          selected: _selectedMonth == ym,
+                          onSelected: (_) => _loadSummary(ym),
+                          selectedColor: AppColors.primaryLight,
+                          showCheckmark: false,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             if (_message != null) ...[
               const SizedBox(height: 12),
               StatusBanner(message: _message!),
@@ -395,6 +445,88 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const Text(
+                        'Per-Month Breakdown',
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.text,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      if (monthlyBreakdown.isEmpty)
+                        const Text(
+                          'No monthly activity recorded yet.',
+                          style: TextStyle(color: AppColors.textMuted),
+                        )
+                      else
+                        ...monthlyBreakdown.map(
+                          (row) => Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: AppColors.bg,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: AppColors.borderLight),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          '${row['month_label'] ?? row['month']}',
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            color: AppColors.text,
+                                          ),
+                                        ),
+                                      ),
+                                      Text(
+                                        formatCurrency(row['collected'] ?? 0),
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          color: AppColors.primaryDark,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      TextButton(
+                                        onPressed: _exportingType != null
+                                            ? null
+                                            : () => _exportCsv(
+                                                  'monthly',
+                                                  '${row['month_label'] ?? row['month']}',
+                                                  monthOverride: row['month']?.toString(),
+                                                ),
+                                        child: const Text('CSV'),
+                                      ),
+                                    ],
+                                  ),
+                                  Text(
+                                    'Pending: ${formatCurrency(row['pending'] ?? 0)} · Enrollments: ${row['enrollments'] ?? 0} · Check-ins: ${row['attendance_present'] ?? 0}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.textMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
                         'Export Gym Records (CSV)',
                         style: TextStyle(
                           fontSize: 15.5,
@@ -403,15 +535,25 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      const Text(
-                        'Preview and copy accounting-ready CSV sheets for payments, memberships, or attendance.',
-                        style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+                      Text(
+                        'Filter: ${_selectedMonth == 'all' ? 'All Months' : _selectedMonth} — preview and copy accounting-ready CSV sheets.',
+                        style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
                       ),
                       const SizedBox(height: 12),
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
                         children: [
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(backgroundColor: AppColors.coral),
+                            onPressed: _exportingType != null
+                                ? null
+                                : () => _exportCsv('monthly', 'Monthly Summary'),
+                            icon: const Icon(Icons.calendar_month_outlined, size: 17),
+                            label: Text(
+                              _exportingType == 'monthly' ? 'Loading...' : 'Monthly CSV',
+                            ),
+                          ),
                           ElevatedButton.icon(
                             onPressed: _exportingType != null
                                 ? null

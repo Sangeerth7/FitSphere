@@ -1,6 +1,7 @@
 import csv
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
+import io
 import uuid
 
 from dateutil.relativedelta import relativedelta
@@ -9,7 +10,8 @@ from django.contrib.auth.tokens import default_token_generator
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.mail import send_mail
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Count, Q, Sum
+from django.db.models.functions import TruncMonth
 from django.http import HttpResponse
 from django.utils import timezone
 from django.utils.encoding import force_bytes
@@ -1761,6 +1763,122 @@ class DietTemplateViewSet(viewsets.ModelViewSet):
         return Response(DietPlanSerializer(plan).data, status=status.HTTP_201_CREATED)
 
 
+def _parse_month_window(raw_month):
+    """Parse optional YYYY-MM filter into (key, start_date, end_date)."""
+    value = (raw_month or "").strip().lower()
+    if not value or value == "all":
+        return None, None, None
+    try:
+        start_dt = datetime.strptime(value, "%Y-%m").date().replace(day=1)
+    except ValueError as exc:
+        raise ValidationError({"month": "Use YYYY-MM format (e.g. 2026-12)."}) from exc
+    end_dt = start_dt + relativedelta(months=1) - timedelta(days=1)
+    return start_dt.strftime("%Y-%m"), start_dt, end_dt
+
+
+def _csv_cell(val):
+    """Neutralize spreadsheet formula prefixes in exported CSV cells."""
+    if val is None:
+        return ""
+    text = str(val)
+    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return f"'{text}"
+    return text
+
+
+def _build_monthly_breakdown(today, selected_month=None):
+    """Aggregate monthly revenue, enrollments, attendance & joins via SQL TruncMonth."""
+    buckets = {}
+
+    def ensure_bucket(dt_val):
+        if dt_val is None:
+            return None
+        d = dt_val.date() if hasattr(dt_val, "date") else dt_val
+        key = d.strftime("%Y-%m")
+        if key not in buckets:
+            buckets[key] = {
+                "month": key,
+                "month_label": d.strftime("%b %Y"),
+                "collected": Decimal("0.00"),
+                "pending": Decimal("0.00"),
+                "paid_transactions": 0,
+                "enrollments": 0,
+                "attendance_present": 0,
+                "attendance_absent": 0,
+                "new_members": 0,
+            }
+        return buckets[key]
+
+    ensure_bucket(today.replace(day=1))
+    if selected_month:
+        ensure_bucket(datetime.strptime(selected_month, "%Y-%m").date())
+
+    for row in (
+        Payment.objects.annotate(m=TruncMonth("payment_date"))
+        .values("m")
+        .annotate(
+            collected=Sum("amount", filter=Q(status="paid")),
+            pending=Sum("amount", filter=Q(status="pending")),
+            paid_transactions=Count("id", filter=Q(status="paid")),
+        )
+    ):
+        b = ensure_bucket(row["m"])
+        if b:
+            b["collected"] += row["collected"] or Decimal("0.00")
+            b["pending"] += row["pending"] or Decimal("0.00")
+            b["paid_transactions"] += row["paid_transactions"] or 0
+
+    for row in (
+        MembershipEnrollment.objects.annotate(m=TruncMonth("start_date"))
+        .values("m")
+        .annotate(enrollments=Count("id"))
+    ):
+        b = ensure_bucket(row["m"])
+        if b:
+            b["enrollments"] += row["enrollments"] or 0
+
+    for row in (
+        Attendance.objects.annotate(m=TruncMonth("date"))
+        .values("m")
+        .annotate(
+            present=Count("id", filter=Q(status="present")),
+            absent=Count("id", filter=Q(status="absent")),
+        )
+    ):
+        b = ensure_bucket(row["m"])
+        if b:
+            b["attendance_present"] += row["present"] or 0
+            b["attendance_absent"] += row["absent"] or 0
+
+    for row in (
+        Member.objects.annotate(m=TruncMonth("join_date"))
+        .values("m")
+        .annotate(joins=Count("id"))
+    ):
+        b = ensure_bucket(row["m"])
+        if b:
+            b["new_members"] += row["joins"] or 0
+
+    ordered_keys = sorted(buckets.keys(), reverse=True)
+    formatted = []
+    for k in ordered_keys:
+        if selected_month and k != selected_month:
+            continue
+        item = buckets[k]
+        formatted.append({
+            "month": item["month"],
+            "month_label": item["month_label"],
+            "collected": str(item["collected"].quantize(Decimal("0.01"))),
+            "pending": str(item["pending"].quantize(Decimal("0.01"))),
+            "paid_transactions": item["paid_transactions"],
+            "enrollments": item["enrollments"],
+            "attendance_present": item["attendance_present"],
+            "attendance_absent": item["attendance_absent"],
+            "new_members": item["new_members"],
+        })
+    return formatted, ordered_keys
+
+
 class AdminReportsSummaryView(APIView):
     permission_classes = [IsAdmin]
 
@@ -1768,41 +1886,77 @@ class AdminReportsSummaryView(APIView):
         today = timezone.localdate()
         sync_expired_enrollments(today=today)
 
-        paid_qs = Payment.objects.filter(status="paid")
-        pending_qs = Payment.objects.filter(status="pending")
+        month_key, start_dt, end_dt = _parse_month_window(request.query_params.get("month"))
+
+        payments_qs = Payment.objects.all()
+        enrollments_qs = MembershipEnrollment.objects.select_related("plan")
+        attendance_qs = Attendance.objects.all()
+        if start_dt and end_dt:
+            payments_qs = payments_qs.filter(payment_date__range=(start_dt, end_dt))
+            enrollments_qs = enrollments_qs.filter(start_date__range=(start_dt, end_dt))
+            attendance_qs = attendance_qs.filter(date__range=(start_dt, end_dt))
+
+        paid_qs = payments_qs.filter(status="paid")
+        pending_qs = payments_qs.filter(status="pending")
         total_collected = paid_qs.aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
         total_pending = pending_qs.aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
 
-        by_method = {}
-        for row in paid_qs.values("payment_method").annotate(total=Sum("amount")):
-            by_method[row["payment_method"]] = str((row["total"] or Decimal("0.00")).quantize(Decimal("0.01")))
-
-        enrollments = MembershipEnrollment.objects.select_related("plan").all()
-        status_counts = {"active": 0, "pending_payment": 0, "expired": 0, "cancelled": 0}
-        plan_map = {}
-        expiring_soon = 0
-        for e in enrollments:
-            status_counts[e.status] = status_counts.get(e.status, 0) + 1
-            if e.status == "active" and today <= e.end_date <= today + timedelta(days=7):
-                expiring_soon += 1
-            entry = plan_map.setdefault(
-                e.plan.name,
-                {"plan": e.plan.name, "tier": e.plan.tier, "enrollments": 0, "revenue": Decimal("0.00")},
-            )
-            entry["enrollments"] += 1
-            entry["revenue"] += e.paid_amount
-
-        plan_breakdown = [
-            {**v, "revenue": str(v["revenue"].quantize(Decimal("0.01")))}
-            for v in plan_map.values()
+        by_method = [
+            {
+                "payment_method": row["payment_method"],
+                "count": row["count"],
+                "total": str((row["total"] or Decimal("0.00")).quantize(Decimal("0.01"))),
+            }
+            for row in paid_qs.values("payment_method")
+            .annotate(count=Count("id"), total=Sum("amount"))
+            .order_by("-total")
         ]
 
-        attendance_30d = Attendance.objects.filter(
-            date__gte=today - timedelta(days=30), status="present"
+        status_counts = {"active": 0, "pending_payment": 0, "expired": 0, "cancelled": 0}
+        for row in enrollments_qs.values("status").annotate(cnt=Count("id")):
+            status_counts[row["status"]] = row["cnt"]
+
+        expiring_soon = MembershipEnrollment.objects.filter(
+            status="active",
+            end_date__gte=today,
+            end_date__lte=today + timedelta(days=7),
         ).count()
+
+        plan_paid_map = {}
+        for row in (
+            paid_qs.values("enrollment__plan_id")
+            .annotate(total=Sum("amount"))
+        ):
+            plan_paid_map[row["enrollment__plan_id"]] = row["total"] or Decimal("0.00")
+
+        plan_breakdown = []
+        for row in (
+            enrollments_qs.values("plan_id", "plan__name", "plan__tier")
+            .annotate(enrollments=Count("id"))
+            .order_by("-enrollments", "plan__name")
+        ):
+            rev = plan_paid_map.get(row["plan_id"], Decimal("0.00"))
+            plan_breakdown.append({
+                "plan": row["plan__name"],
+                "tier": row["plan__tier"],
+                "enrollments": row["enrollments"],
+                "revenue": str(Decimal(rev).quantize(Decimal("0.01"))),
+            })
+
+        if start_dt and end_dt:
+            attendance_period_present = attendance_qs.filter(status="present").count()
+        else:
+            attendance_period_present = attendance_qs.filter(
+                date__gte=today - timedelta(days=30), status="present"
+            ).count()
+
+        monthly_breakdown, available_months = _build_monthly_breakdown(today, selected_month=month_key)
 
         return Response({
             "generated_on": str(today),
+            "selected_month": month_key or "all",
+            "available_months": available_months,
+            "monthly_breakdown": monthly_breakdown,
             "revenue": {
                 "total_collected": str(Decimal(total_collected).quantize(Decimal("0.01"))),
                 "total_pending": str(Decimal(total_pending).quantize(Decimal("0.01"))),
@@ -1817,7 +1971,7 @@ class AdminReportsSummaryView(APIView):
             "operations": {
                 "active_members": Member.objects.filter(is_active=True).count(),
                 "active_trainers": Trainer.objects.count(),
-                "attendance_present_30d": attendance_30d,
+                "attendance_present_30d": attendance_period_present,
                 "upcoming_sessions": GymSession.objects.filter(date__gte=today, status="scheduled").count(),
                 "total_bookings": SessionBooking.objects.filter(status__in=["booked", "attended"]).count(),
             },
@@ -1829,30 +1983,80 @@ class AdminReportsExportView(APIView):
 
     def get(self, request):
         report_type = (request.query_params.get("type") or "payments").strip().lower()
-        response = HttpResponse(content_type="text/csv")
-        response["Content-Disposition"] = f'attachment; filename="fitsphere_{report_type}_report.csv"'
-        writer = csv.writer(response)
+        month_key, start_dt, end_dt = _parse_month_window(request.query_params.get("month"))
+        file_suffix = month_key or "all"
 
-        if report_type == "enrollments":
-            writer.writerow(["ID", "Member", "Plan", "Tier", "Start Date", "End Date", "Status", "Subtotal", "Discount", "GST", "Total", "Paid", "Due"])
-            for e in MembershipEnrollment.objects.select_related("member__user", "plan").all():
+        buffer = io.StringIO()
+        writer = csv.writer(buffer)
+
+        if report_type == "monthly":
+            monthly_rows, _ = _build_monthly_breakdown(timezone.localdate(), selected_month=month_key)
+            writer.writerow([
+                "Month", "Month Label", "Collected Revenue (INR)", "Pending Dues (INR)",
+                "Paid Transactions", "New Enrollments", "Present Check-Ins",
+                "Absent Logs", "New Members",
+            ])
+            for row in monthly_rows:
                 writer.writerow([
-                    e.id, e.member.user.username, e.plan.name, e.plan.tier,
-                    e.start_date, e.end_date, e.status,
-                    e.subtotal_amount, e.discount_amount, e.gst_amount,
-                    e.total_amount, e.paid_amount, e.due_amount,
+                    row["month"], row["month_label"], row["collected"], row["pending"],
+                    row["paid_transactions"], row["enrollments"], row["attendance_present"],
+                    row["attendance_absent"], row["new_members"],
+                ])
+        elif report_type == "enrollments":
+            qs = MembershipEnrollment.objects.select_related("member__user", "plan")
+            if start_dt and end_dt:
+                qs = qs.filter(start_date__range=(start_dt, end_dt))
+            writer.writerow([
+                "ID", "Member", "Plan", "Tier", "Start Date", "End Date",
+                "Status", "Subtotal", "Discount", "GST", "Total", "Paid", "Due",
+            ])
+            for (
+                eid, username, plan_name, tier, s_date, e_date,
+                e_status, plan_price, discount, gst_rate, paid_sum,
+            ) in qs.annotate(
+                paid_sum=Sum("payments__amount", filter=Q(payments__status="paid"))
+            ).order_by("-start_date", "-id").values_list(
+                "id", "member__user__username", "plan__name", "plan__tier",
+                "start_date", "end_date", "status", "plan__price",
+                "discount_amount", "gst_rate", "paid_sum",
+            ).iterator(chunk_size=500):
+                subtotal = Decimal(plan_price or 0).quantize(Decimal("0.01"))
+                disc = Decimal(discount or 0).quantize(Decimal("0.01"))
+                taxable = max(Decimal("0.00"), subtotal - disc)
+                gst = (taxable * Decimal(gst_rate or 0) / Decimal("100.00")).quantize(Decimal("0.01"))
+                total = (taxable + gst).quantize(Decimal("0.01"))
+                paid = Decimal(paid_sum or 0).quantize(Decimal("0.01"))
+                due = max(Decimal("0.00"), total - paid).quantize(Decimal("0.01"))
+                writer.writerow([
+                    _csv_cell(eid), _csv_cell(username), _csv_cell(plan_name),
+                    _csv_cell(tier), _csv_cell(s_date), _csv_cell(e_date),
+                    _csv_cell(e_status), subtotal, disc, gst, total, paid, due,
                 ])
         elif report_type == "attendance":
+            qs = Attendance.objects.select_related("member__user")
+            if start_dt and end_dt:
+                qs = qs.filter(date__range=(start_dt, end_dt))
             writer.writerow(["ID", "Member", "Date", "Check In", "Check Out", "Status"])
-            for a in Attendance.objects.select_related("member__user").order_by("-date", "-id"):
-                writer.writerow([a.id, a.member.user.username, a.date, a.check_in, a.check_out or "", a.status])
+            for row in qs.order_by("-date", "-id").values_list(
+                "id", "member__user__username", "date", "check_in", "check_out", "status"
+            ).iterator(chunk_size=500):
+                writer.writerow([_csv_cell(v) for v in row])
         else:
-            writer.writerow(["Receipt", "Transaction ID", "Member", "Plan", "Amount", "Method", "Status", "Payment Date", "Gateway Order"])
-            for p in Payment.objects.select_related("enrollment__member__user", "enrollment__plan").order_by("-created_at"):
-                writer.writerow([
-                    p.receipt_number or "", p.transaction_id or "",
-                    p.enrollment.member.user.username, p.enrollment.plan.name,
-                    p.amount, p.payment_method, p.status, p.payment_date,
-                    p.gateway_order_id or "",
-                ])
+            report_type = "payments"
+            qs = Payment.objects.select_related("enrollment__member__user", "enrollment__plan")
+            if start_dt and end_dt:
+                qs = qs.filter(payment_date__range=(start_dt, end_dt))
+            writer.writerow([
+                "Receipt", "Transaction ID", "Member", "Plan", "Amount",
+                "Method", "Status", "Payment Date", "Gateway Order",
+            ])
+            for row in qs.order_by("-payment_date", "-created_at").values_list(
+                "receipt_number", "transaction_id", "enrollment__member__user__username",
+                "enrollment__plan__name", "amount", "payment_method", "status",
+                "payment_date", "gateway_order_id",
+            ).iterator(chunk_size=500):
+                writer.writerow([_csv_cell(v) for v in row])
+
+        response = HttpResponse(buffer.getvalue(), content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = f'attachment; filename="fitsphere_{report_type}_{file_suffix}.csv"'
         return response

@@ -1828,15 +1828,26 @@ class TemplatesAndReportsTests(TestCase):
 		self.assertEqual(self.client.get("/api/accounts/reports/summary/").status_code, 403)
 
 		self.client.force_authenticate(user=self.admin_user)
-		summary = self.client.get("/api/accounts/reports/summary/")
+		current_month = timezone.localdate().strftime("%Y-%m")
+		summary = self.client.get(f"/api/accounts/reports/summary/?month={current_month}")
 		self.assertEqual(summary.status_code, 200)
 		self.assertEqual(summary.data["revenue"]["total_collected"], "1180.00")
+		self.assertEqual(summary.data["revenue"]["by_method"][0]["payment_method"], "upi")
 		self.assertEqual(summary.data["memberships"]["active"], 1)
+		self.assertTrue(len(summary.data["monthly_breakdown"]) >= 1)
+		self.assertEqual(summary.data["monthly_breakdown"][0]["month"], current_month)
 
-		csv_res = self.client.get("/api/accounts/reports/export/?type=payments")
+		bad_month = self.client.get("/api/accounts/reports/summary/?month=invalid")
+		self.assertEqual(bad_month.status_code, 400)
+
+		csv_res = self.client.get(f"/api/accounts/reports/export/?type=payments&month={current_month}")
 		self.assertEqual(csv_res.status_code, 200)
 		self.assertIn("text/csv", csv_res["Content-Type"])
 		self.assertIn(b"rep-member", csv_res.content)
+
+		monthly_csv = self.client.get("/api/accounts/reports/export/?type=monthly")
+		self.assertEqual(monthly_csv.status_code, 200)
+		self.assertIn(current_month.encode(), monthly_csv.content)
 
 
 
