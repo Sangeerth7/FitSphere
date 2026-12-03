@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { FiX } from "react-icons/fi";
 
 const sizes = {
@@ -26,19 +27,19 @@ export default function Modal({ children, title, eyebrow, onClose, size = "md" }
     if (panelRef.current && !panelRef.current.contains(e.target)) onClose?.();
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade-in"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4 animate-fade-in"
       role="dialog"
       aria-modal="true"
       onMouseDown={handleBackdrop}
     >
-      <div className="absolute inset-0 bg-[#162623]/30 backdrop-blur-sm" />
+      <div className="fixed inset-0 bg-[#162623]/35 backdrop-blur-sm" />
       <div
         ref={panelRef}
-        className={`relative w-full ${sizes[size]} animate-scale-in rounded-3xl border border-[#e6ece8] bg-white shadow-2xl`}
+        className={`relative z-10 flex max-h-[90vh] w-full flex-col ${sizes[size]} animate-scale-in rounded-3xl border border-[#e6ece8] bg-white shadow-2xl`}
       >
-        <div className="flex items-start justify-between gap-3 border-b border-[#eff4f1] px-6 py-4">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[#eff4f1] px-6 py-4">
           <div>
             {eyebrow && (
               <p className="mb-0.5 text-[10px] font-bold uppercase tracking-[0.16em] text-[#2a9d8f]">
@@ -55,8 +56,9 @@ export default function Modal({ children, title, eyebrow, onClose, size = "md" }
             <FiX size={16} />
           </button>
         </div>
-        <div className="max-h-[80vh] overflow-y-auto px-6 py-5">{children}</div>
+        <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

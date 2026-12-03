@@ -247,15 +247,20 @@ export default function Trainers() {
           onClose={() => setFormOpen(false)}
           size="md"
         >
-          <form onSubmit={saveTrainer} className="space-y-5">
+          <form onSubmit={saveTrainer} className="space-y-4">
             <Alert variant="error">{error}</Alert>
-            <div className="grid gap-4 sm:grid-cols-2">
-              {!editingId && (
-                <>
+            {!editingId && (
+              <div className="rounded-2xl border border-[#bde2dc] bg-[#f4fbf9] p-4 space-y-3">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#1d6e64]">
+                  Trainer Login Credentials (required to sign in)
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
                   <Field label="Login Username" name="username" value={form.username} onChange={handleChange} placeholder="e.g. coach_rahul" required />
                   <Field label="Login Password (min 6)" name="password" type="password" minLength={6} value={form.password} onChange={handleChange} placeholder="min 6 characters" required />
-                </>
-              )}
+                </div>
+              </div>
+            )}
+            <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Email" name="email" type="email" value={form.email} onChange={handleChange} placeholder="coach@gym.com" />
               <Field label="Phone" name="phone" value={form.phone} onChange={handleChange} placeholder="optional" />
               <Field label="Specialization" name="specialization" value={form.specialization} onChange={handleChange} required />
@@ -266,11 +271,6 @@ export default function Trainers() {
                 <CheckField label="Available for sessions" name="availability" checked={form.availability} onChange={handleChange} />
               </div>
             </div>
-            {!editingId && (
-              <p className="rounded-2xl bg-[#e3f4f1] px-4 py-2.5 text-xs font-medium text-[#1d6e64]">
-                Creates a Trainer login account automatically. Share the username &amp; password so the trainer can sign in on the Login page.
-              </p>
-            )}
             <div className="flex justify-end gap-3 border-t border-[#eff4f1] pt-4">
               <Button type="button" variant="secondary" onClick={() => setFormOpen(false)}>Cancel</Button>
               <Button type="submit" loading={saving}>
