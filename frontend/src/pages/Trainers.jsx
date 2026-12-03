@@ -13,7 +13,10 @@ import { getRole } from "../utils/auth";
 import { getRows } from "../utils/response";
 
 const emptyForm = {
-  user: "",
+  username: "",
+  password: "",
+  email: "",
+  phone: "",
   specialization: "",
   experience: "",
   qualification: "",
@@ -85,7 +88,10 @@ export default function Trainers() {
   const openEdit = (trainer) => {
     setEditingId(trainer.id);
     setForm({
-      user:           trainer.user ?? "",
+      username:       trainer.username ?? "",
+      password:       "",
+      email:          trainer.email ?? "",
+      phone:          trainer.phone ?? "",
       specialization: trainer.specialization ?? "",
       experience:     trainer.experience ?? "",
       qualification:  trainer.qualification ?? "",
@@ -108,18 +114,25 @@ export default function Trainers() {
     setError("");
     setSuccess("");
     const payload = {
-      ...form,
-      user:       Number(form.user),
+      specialization: form.specialization,
       experience: Number(form.experience),
-      salary:     form.salary,
+      qualification: form.qualification,
+      salary: form.salary,
+      availability: form.availability,
+      email: form.email.trim(),
+      phone: form.phone.trim(),
     };
+    if (!editingId) {
+      payload.username = form.username.trim();
+      payload.password = form.password;
+    }
     try {
       if (editingId) {
         await api.patch(`trainers/${editingId}/`, payload);
         setSuccess("Trainer updated successfully.");
       } else {
         await api.post("trainers/", payload);
-        setSuccess("Trainer created successfully.");
+        setSuccess(`Trainer "${payload.username}" created! They can now sign in on the Login page.`);
       }
       setFormOpen(false);
       setForm(emptyForm);
@@ -152,7 +165,7 @@ export default function Trainers() {
         <div className="flex items-center gap-2.5">
           <TrainerAvatar id={row.id} />
           <div>
-            <p className="font-semibold text-[#162623]">{row.user || `Trainer #${row.id}`}</p>
+            <p className="font-semibold text-[#162623]">{row.username || row.user || `Trainer #${row.id}`}</p>
             <p className="text-[11px] text-[#7a8b87]">{row.specialization || "—"}</p>
           </div>
         </div>
@@ -237,13 +250,27 @@ export default function Trainers() {
           <form onSubmit={saveTrainer} className="space-y-5">
             <Alert variant="error">{error}</Alert>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="User ID" name="user" type="number" value={form.user} onChange={handleChange} required />
+              {!editingId && (
+                <>
+                  <Field label="Login Username" name="username" value={form.username} onChange={handleChange} placeholder="e.g. coach_rahul" required />
+                  <Field label="Login Password (min 6)" name="password" type="password" minLength={6} value={form.password} onChange={handleChange} placeholder="min 6 characters" required />
+                </>
+              )}
+              <Field label="Email" name="email" type="email" value={form.email} onChange={handleChange} placeholder="coach@gym.com" />
+              <Field label="Phone" name="phone" value={form.phone} onChange={handleChange} placeholder="optional" />
               <Field label="Specialization" name="specialization" value={form.specialization} onChange={handleChange} required />
               <Field label="Experience (years)" name="experience" type="number" min="0" value={form.experience} onChange={handleChange} required />
-              <Field label="Salary" name="salary" type="number" min="0" step="0.01" value={form.salary} onChange={handleChange} required />
               <Field label="Qualification" name="qualification" value={form.qualification} onChange={handleChange} required />
-              <CheckField label="Available for sessions" name="availability" checked={form.availability} onChange={handleChange} />
+              <Field label="Salary (₹)" name="salary" type="number" min="0" step="0.01" value={form.salary} onChange={handleChange} required />
+              <div className="sm:col-span-2">
+                <CheckField label="Available for sessions" name="availability" checked={form.availability} onChange={handleChange} />
+              </div>
             </div>
+            {!editingId && (
+              <p className="rounded-2xl bg-[#e3f4f1] px-4 py-2.5 text-xs font-medium text-[#1d6e64]">
+                Creates a Trainer login account automatically. Share the username &amp; password so the trainer can sign in on the Login page.
+              </p>
+            )}
             <div className="flex justify-end gap-3 border-t border-[#eff4f1] pt-4">
               <Button type="button" variant="secondary" onClick={() => setFormOpen(false)}>Cancel</Button>
               <Button type="submit" loading={saving}>
@@ -257,14 +284,16 @@ export default function Trainers() {
       {/* View details modal */}
       {selectedTrainer && (
         <Modal
-          title={`Trainer #${selectedTrainer.id}`}
+          title={selectedTrainer.username || `Trainer #${selectedTrainer.id}`}
           eyebrow="Trainer details"
           onClose={() => setSelectedTrainer(null)}
           size="sm"
         >
           <dl className="divide-y divide-[#eff4f1] text-sm">
             {[
-              ["User ID",        selectedTrainer.user],
+              ["Login Username", selectedTrainer.username || selectedTrainer.user],
+              ["Email",          selectedTrainer.email],
+              ["Phone",          selectedTrainer.phone],
               ["Specialization", selectedTrainer.specialization],
               ["Experience",     selectedTrainer.experience ? `${selectedTrainer.experience} years` : "—"],
               ["Qualification",  selectedTrainer.qualification],
