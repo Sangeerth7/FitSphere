@@ -108,7 +108,7 @@ export default function TrainerWorkouts() {
         title="Workout plans"
         description="Generate a weekly plan from the member profile. New plans are saved under your trainer account."
       />
-      <div className="rounded-2xl border border-[#e8ede9] bg-white p-5 shadow-sm">
+      <div className="rounded-3xl border border-[#e6ece8] bg-white p-5 shadow-sm">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <SelectField label="Member" className="sm:w-72" value={memberId} onChange={(event) => setMemberId(event.target.value)}>
             <option value="">Choose a member…</option>
@@ -133,25 +133,25 @@ export default function TrainerWorkouts() {
         onApplied={load}
       />
       <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
-        <div className="overflow-hidden rounded-2xl border border-[#e8ede9] bg-white shadow-sm">
+        <div className="overflow-hidden rounded-3xl border border-[#e6ece8] bg-white shadow-sm">
           <Table
             loading={loading}
             rows={plans}
             empty="You have not created a workout plan yet."
             columns={[
-              { key: "title", label: "Plan", render: (row) => <button className="text-left font-semibold text-[#1a2e1f]" onClick={() => setSelectedId(row.id)}>{row.title}</button> },
+              { key: "title", label: "Plan", render: (row) => <button className="text-left font-semibold text-[#162623]" onClick={() => setSelectedId(row.id)}>{row.title}</button> },
               { key: "member_name", label: "Member" },
               { key: "created_at", label: "Created", render: (row) => formatDate(row.created_at) },
             ]}
           />
         </div>
-        <div className="rounded-2xl border border-[#e8ede9] bg-white p-5 shadow-sm">
+        <div className="rounded-3xl border border-[#e6ece8] bg-white p-5 shadow-sm">
           {selected ? (
             <>
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h2 className="font-display text-lg font-bold text-[#1a2e1f]">{selected.title}</h2>
-                  <p className="mt-1 text-sm text-[#6b7f72]">{selected.member_name} · {formatDate(selected.created_at)}</p>
+                  <h2 className="font-display text-lg font-bold text-[#162623]">{selected.title}</h2>
+                  <p className="mt-1 text-sm text-[#5e716d]">{selected.member_name} · {formatDate(selected.created_at)}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   <Button variant="secondary" size="sm" onClick={() => saveAsTemplate(selected)}>
@@ -160,19 +160,19 @@ export default function TrainerWorkouts() {
                   <Badge variant="green">{selected.exercises?.length || 0} exercises</Badge>
                 </div>
               </div>
-              <p className="mt-3 text-sm leading-6 text-[#4a5c4f]">{selected.description}</p>
+              <p className="mt-3 text-sm leading-6 text-[#3f524e]">{selected.description}</p>
               <ul className="mt-4 space-y-2">
                 {(selected.exercises || []).map((exercise) => (
-                  <li key={exercise.id} className="rounded-xl border border-[#f0f5f1] bg-[#f7faf7] px-3 py-2.5">
-                    <p className="text-sm font-semibold text-[#1a2e1f]">{exercise.name}</p>
-                    <p className="text-xs text-[#6b7f72]">{exercise.sets} sets · {exercise.reps} reps · {exercise.rest_seconds}s rest</p>
-                    {exercise.notes && <p className="mt-1 text-xs text-[#8fa898]">{exercise.notes}</p>}
+                  <li key={exercise.id} className="rounded-xl border border-[#eff4f1] bg-[#fbf9f6] px-3 py-2.5">
+                    <p className="text-sm font-semibold text-[#162623]">{exercise.name}</p>
+                    <p className="text-xs text-[#5e716d]">{exercise.sets} sets · {exercise.reps} reps · {exercise.rest_seconds}s rest</p>
+                    {exercise.notes && <p className="mt-1 text-xs text-[#7a8b87]">{exercise.notes}</p>}
                   </li>
                 ))}
               </ul>
             </>
           ) : (
-            <p className="text-sm text-[#8fa898]">Select a plan to see its exercises.</p>
+            <p className="text-sm text-[#7a8b87]">Select a plan to see its exercises.</p>
           )}
         </div>
       </div>

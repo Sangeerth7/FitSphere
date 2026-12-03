@@ -88,7 +88,7 @@ export default function TrainerAttendance() {
       <Alert variant="success">{message}</Alert>
       <Alert>{error}</Alert>
       <QrScannerPanel onScanned={() => load()} />
-      <div className="overflow-hidden rounded-2xl border border-[#e8ede9] bg-white shadow-sm">
+      <div className="overflow-hidden rounded-3xl border border-[#e6ece8] bg-white shadow-sm">
         <Table
           loading={loading}
           rows={records}
@@ -104,7 +104,7 @@ export default function TrainerAttendance() {
               label: "",
               render: (row) => (
                 <button
-                  className="text-[12px] font-semibold text-[#3a7c59]"
+                  className="text-[12px] font-semibold text-[#2a9d8f]"
                   onClick={() => {
                     setEditingId(row.id);
                     setForm({

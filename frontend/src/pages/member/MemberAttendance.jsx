@@ -87,12 +87,12 @@ export default function MemberAttendance() {
       <Alert>{error}</Alert>
 
       {member?.qr_payload && (
-        <div className="flex flex-col sm:flex-row items-center gap-6 rounded-2xl border border-[#e8ede9] bg-white p-6 shadow-sm">
+        <div className="flex flex-col sm:flex-row items-center gap-6 rounded-3xl border border-[#e6ece8] bg-white p-6 shadow-sm">
           <div className="rounded-2xl border border-[#e2e8f0] bg-white p-3">
             <QRCodeSVG value={member.qr_payload} size={160} />
           </div>
           <div className="flex-1 space-y-2 text-center sm:text-left">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#3a7c59]">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#2a9d8f]">
               My Unique Gym Pass
             </p>
             <h3 className="text-lg font-extrabold text-[#1a251e]">
@@ -121,7 +121,7 @@ export default function MemberAttendance() {
             icon={FiCalendar}
             label="Present"
             value={stats.present}
-            iconColor="bg-[#e8f5ee] text-[#3a7c59]"
+            iconColor="bg-[#e3f4f1] text-[#2a9d8f]"
           />
           <StatCard
             icon={FiCalendar}
@@ -138,7 +138,7 @@ export default function MemberAttendance() {
         </div>
       )}
 
-      <div className="overflow-hidden rounded-2xl border border-[#e8ede9] bg-white shadow-sm">
+      <div className="overflow-hidden rounded-3xl border border-[#e6ece8] bg-white shadow-sm">
         {!loading && records.length === 0 ? (
           <div className="p-10">
             <EmptyState

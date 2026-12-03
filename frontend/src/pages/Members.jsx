@@ -43,7 +43,7 @@ function Avatar({ name }) {
     .slice(0, 2)
     .toUpperCase();
   return (
-    <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#e8f5ee] text-[12px] font-bold text-[#2d6347]">
+    <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#e3f4f1] text-[12px] font-bold text-[#1d6e64]">
       {initials}
     </div>
   );
@@ -194,8 +194,8 @@ export default function Members() {
         <div className="flex items-center gap-2.5">
           <Avatar name={row.username || `M${row.id}`} />
           <div>
-            <p className="font-semibold text-[#1a2e1f]">{row.username || `Member #${row.id}`}</p>
-            <p className="text-[11px] text-[#6b7f72]">{row.email || `ID #${row.id}`}</p>
+            <p className="font-semibold text-[#162623]">{row.username || `Member #${row.id}`}</p>
+            <p className="text-[11px] text-[#5e716d]">{row.email || `ID #${row.id}`}</p>
           </div>
         </div>
       ),
@@ -204,7 +204,7 @@ export default function Members() {
       key: "body",
       label: "Body",
       render: (row) => (
-        <span className="text-xs text-[#6b7f72]">
+        <span className="text-xs text-[#5e716d]">
           {row.age ? `${row.age}y · ` : ""}
           {row.height ? `${row.height}cm` : "—"} · {row.weight ? `${row.weight}kg` : "—"}
         </span>
@@ -221,12 +221,12 @@ export default function Members() {
       label: "Assigned Trainer",
       render: (row) => (
         <div className="flex items-center gap-1.5">
-          <FiUserCheck size={13} className="text-[#3a7c59]" />
+          <FiUserCheck size={13} className="text-[#2a9d8f]" />
           <select
             value={row.assigned_trainer ? String(row.assigned_trainer) : ""}
             onChange={(e) => assignTrainer(row, e.target.value)}
             aria-label={`Assign trainer for ${row.username}`}
-            className="rounded-lg border border-[#d1ddd3] bg-white px-2.5 py-1 text-xs font-medium text-[#1a2e1f] outline-none focus:border-[#3a7c59]"
+            className="rounded-lg border border-[#dce6e2] bg-white px-2.5 py-1 text-xs font-medium text-[#162623] outline-none focus:border-[#2a9d8f]"
           >
             <option value="">Unassigned</option>
             {trainers.map((t) => (
@@ -246,14 +246,14 @@ export default function Members() {
           <button
             onClick={() => openEdit(row)}
             title="Edit member"
-            className="rounded-lg p-2 text-[#6b7f72] hover:bg-[#e8f5ee] hover:text-[#2d6347]"
+            className="rounded-lg p-2 text-[#5e716d] hover:bg-[#e3f4f1] hover:text-[#1d6e64]"
           >
             <FiEdit2 size={14} />
           </button>
           <button
             onClick={() => deactivateMember(row)}
             title="Deactivate member"
-            className="rounded-lg p-2 text-[#6b7f72] hover:bg-rose-50 hover:text-rose-600"
+            className="rounded-lg p-2 text-[#5e716d] hover:bg-rose-50 hover:text-rose-600"
           >
             <FiTrash2 size={14} />
           </button>
@@ -283,17 +283,17 @@ export default function Members() {
       <Alert variant="error">{error}</Alert>
       <Alert variant="success">{success}</Alert>
 
-      <div className="flex items-center gap-2 rounded-xl border border-[#d1ddd3] bg-white px-3 py-1 max-w-sm">
-        <FiSearch size={14} className="text-[#6b7f72]" />
+      <div className="flex items-center gap-2 rounded-xl border border-[#dce6e2] bg-white px-3 py-1 max-w-sm">
+        <FiSearch size={14} className="text-[#5e716d]" />
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search members by name, phone, goal…"
-          className="w-full border-0 bg-transparent py-2 text-sm text-[#1a2e1f] placeholder-[#94a89a] outline-none"
+          className="w-full border-0 bg-transparent py-2 text-sm text-[#162623] placeholder-[#94a89a] outline-none"
         />
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-[#e8ede9] bg-white shadow-sm">
+      <div className="overflow-hidden rounded-3xl border border-[#e6ece8] bg-white shadow-sm">
         <Table rows={members} columns={columns} loading={loading} empty="No active members found." />
       </div>
 

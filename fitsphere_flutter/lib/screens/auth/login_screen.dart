@@ -217,42 +217,61 @@ class _LoginScreenState extends State<LoginScreen> {
           children: [
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(24, 72, 24, 44),
+              padding: const EdgeInsets.fromLTRB(24, 64, 24, 40),
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
-                  colors: [AppColors.primaryDark, AppColors.primary, Color(0xFF4A9870)],
+                  colors: [AppColors.mintGlow, AppColors.bg, AppColors.peachGlow],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
+                borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
               ),
               child: Column(
                 children: [
                   Container(
-                    width: 58,
-                    height: 58,
+                    width: 62,
+                    height: 62,
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(16),
+                      gradient: const LinearGradient(
+                        colors: [AppColors.primary, AppColors.coral],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.primary.withValues(alpha: 0.25),
+                          blurRadius: 16,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
                     ),
                     alignment: Alignment.center,
                     child: const Text(
                       'F',
-                      style: TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w900),
+                      style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w900),
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
                   const Text(
                     'FitSphere',
-                    style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w900),
+                    style: TextStyle(color: AppColors.text, fontSize: 28, fontWeight: FontWeight.w900, letterSpacing: -0.5),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'GYM MANAGEMENT SYSTEM',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.72),
-                      fontSize: 11,
-                      letterSpacing: 2,
-                      fontWeight: FontWeight.w700,
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.85),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: const Text(
+                      'YOUR FITNESS JOURNEY STARTS HERE',
+                      style: TextStyle(
+                        color: AppColors.primaryDark,
+                        fontSize: 10.5,
+                        letterSpacing: 1.4,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
                 ],

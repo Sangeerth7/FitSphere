@@ -48,108 +48,110 @@ export default function Register() {
   };
 
   return (
-    <div className="min-h-screen bg-[#f5f7f5] lg:grid lg:grid-cols-[1fr_1fr]">
-      <div className="relative hidden overflow-hidden border-r border-[#e8ede9] bg-white p-12 lg:flex lg:flex-col lg:justify-between">
-        <div className="pointer-events-none absolute -left-24 -top-24 h-80 w-80 rounded-full bg-[#e8f5ee]" />
-        <div className="pointer-events-none absolute bottom-10 right-10 h-40 w-40 rounded-full border border-[#d1ddd3]" />
+    <div className="min-h-screen lg:grid lg:grid-cols-[1.08fr_1fr]">
+      <div className="relative hidden overflow-hidden border-r border-[#e6ece8] bg-gradient-to-br from-[#d9f0ea] via-[#fbf7f2] to-[#fde5d8] p-12 lg:flex lg:flex-col lg:justify-between">
+        <div className="pointer-events-none absolute -left-20 -top-20 h-72 w-72 rounded-full bg-[#2a9d8f]/15 blur-2xl" />
+        <div className="pointer-events-none absolute -bottom-24 right-8 h-80 w-80 rounded-full bg-[#f28466]/20 blur-2xl" />
         <div className="relative flex items-center gap-3">
-          <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#3a7c59] text-lg font-black text-white">F</div>
+          <div className="grid h-11 w-11 place-items-center rounded-2xl bg-gradient-to-br from-[#2a9d8f] to-[#f28466] text-lg font-black text-white shadow-md">F</div>
           <div>
-            <span className="font-display text-xl font-bold text-[#1a2e1f]">FitSphere</span>
-            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#3a7c59]">Gym Management</p>
+            <span className="font-display text-xl font-extrabold text-[#162623]">FitSphere</span>
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#2a9d8f]">Wellness &amp; Gym Studio</p>
           </div>
         </div>
         <div className="relative">
-          <p className="mb-4 text-[11px] font-bold uppercase tracking-[0.2em] text-[#3a7c59]">Member Onboarding</p>
-          <h1 className="font-display text-5xl font-bold leading-[1.05] tracking-tight text-[#1a2e1f]">
-            Start your <span className="text-[#3a7c59]">training journey.</span>
+          <span className="inline-flex items-center rounded-full bg-white/80 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.18em] text-[#2a9d8f] shadow-sm">
+            Member Onboarding
+          </span>
+          <h1 className="mt-4 font-display text-5xl font-extrabold leading-[1.06] tracking-tight text-[#162623]">
+            Start your <span className="text-[#f28466]">training journey.</span>
           </h1>
-          <p className="mt-5 max-w-sm text-base leading-7 text-[#6b7f72]">
-            Create a member account to enroll in Silver, Gold, or Platinum plans, track body measurements, and follow personalized workouts &amp; diet plans.
+          <p className="mt-4 max-w-md text-base leading-7 text-[#4c5e5a]">
+            Create a member profile to join Silver, Gold, or Platinum plans, get your QR pass, and unlock personalized workout &amp; nutrition tracking.
           </p>
         </div>
-        <p className="relative text-xs text-[#8fa898]">FitSphere · Member Self-Registration</p>
+        <p className="relative text-xs font-medium text-[#6b7d79]">FitSphere · Member Self-Registration</p>
       </div>
 
       <div className="flex min-h-screen items-center justify-center p-6 sm:p-12 lg:min-h-0">
-        <div className="w-full max-w-[400px]">
-          <div className="mb-8 flex items-center gap-3 lg:hidden">
-            <div className="grid h-9 w-9 place-items-center rounded-xl bg-[#3a7c59] text-base font-black text-white">F</div>
-            <span className="font-display text-xl font-bold text-[#1a2e1f]">FitSphere</span>
+        <div className="w-full max-w-[420px] rounded-3xl border border-[#e6ece8] bg-white/95 p-8 shadow-[0_18px_40px_-16px_rgba(22,38,35,0.12)] backdrop-blur-sm">
+          <div className="mb-6 flex items-center gap-3 lg:hidden">
+            <div className="grid h-10 w-10 place-items-center rounded-2xl bg-gradient-to-br from-[#2a9d8f] to-[#f28466] text-base font-black text-white">F</div>
+            <span className="font-display text-xl font-extrabold text-[#162623]">FitSphere</span>
           </div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#3a7c59]">New member</p>
-          <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-[#1a2e1f]">Create your account</h2>
-          <p className="mt-2 text-sm text-[#6b7f72]">Public sign-up creates a standard member profile.</p>
+          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#2a9d8f]">New member</p>
+          <h2 className="mt-1.5 font-display text-3xl font-extrabold tracking-tight text-[#162623]">Create account</h2>
+          <p className="mt-1.5 text-sm text-[#6b7d79]">Public sign-up creates a standard member profile.</p>
 
           {error && (
-            <div className="mt-6 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-              <span className="mt-0.5 h-2 w-2 shrink-0 rounded-full bg-red-500" />
+            <div className="mt-5 flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+              <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-rose-500" />
               {error}
             </div>
           )}
 
-          <form onSubmit={submit} className="mt-8 space-y-4" noValidate>
-            <label className="block text-[13px] font-semibold text-[#4a5c4f]">
+          <form onSubmit={submit} className="mt-6 space-y-4" noValidate>
+            <label className="block text-[13px] font-semibold text-[#3f524e]">
               Username
-              <div className="mt-1.5 flex items-center gap-2.5 rounded-xl border border-[#d1ddd3] bg-white px-3.5 transition focus-within:border-[#3a7c59] focus-within:ring-2 focus-within:ring-[#3a7c59]/15">
-                <FiUser size={15} className="shrink-0 text-[#8fa898]" />
+              <div className="mt-1.5 flex items-center gap-2.5 rounded-2xl border border-[#dce6e2] bg-[#fbfaf8] px-3.5 transition focus-within:border-[#2a9d8f] focus-within:bg-white focus-within:ring-4 focus-within:ring-[#2a9d8f]/12">
+                <FiUser size={15} className="shrink-0 text-[#7a8b87]" />
                 <input
                   required
                   placeholder="choose a username"
                   value={form.username}
                   onChange={(e) => setForm({ ...form, username: e.target.value })}
-                  className="w-full border-0 bg-transparent py-3 text-sm text-[#1a2e1f] placeholder-[#b8c9bb] outline-none"
+                  className="w-full border-0 bg-transparent py-3 text-sm text-[#162623] placeholder-[#9baba7] outline-none"
                 />
               </div>
             </label>
 
-            <label className="block text-[13px] font-semibold text-[#4a5c4f]">
+            <label className="block text-[13px] font-semibold text-[#3f524e]">
               Email
-              <div className="mt-1.5 flex items-center gap-2.5 rounded-xl border border-[#d1ddd3] bg-white px-3.5 transition focus-within:border-[#3a7c59] focus-within:ring-2 focus-within:ring-[#3a7c59]/15">
-                <FiMail size={15} className="shrink-0 text-[#8fa898]" />
+              <div className="mt-1.5 flex items-center gap-2.5 rounded-2xl border border-[#dce6e2] bg-[#fbfaf8] px-3.5 transition focus-within:border-[#2a9d8f] focus-within:bg-white focus-within:ring-4 focus-within:ring-[#2a9d8f]/12">
+                <FiMail size={15} className="shrink-0 text-[#7a8b87]" />
                 <input
                   type="email"
                   placeholder="you@example.com"
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  className="w-full border-0 bg-transparent py-3 text-sm text-[#1a2e1f] placeholder-[#b8c9bb] outline-none"
+                  className="w-full border-0 bg-transparent py-3 text-sm text-[#162623] placeholder-[#9baba7] outline-none"
                 />
               </div>
             </label>
 
-            <label className="block text-[13px] font-semibold text-[#4a5c4f]">
+            <label className="block text-[13px] font-semibold text-[#3f524e]">
               Password
-              <div className="mt-1.5 flex items-center gap-2.5 rounded-xl border border-[#d1ddd3] bg-white px-3.5 transition focus-within:border-[#3a7c59] focus-within:ring-2 focus-within:ring-[#3a7c59]/15">
-                <FiLock size={15} className="shrink-0 text-[#8fa898]" />
+              <div className="mt-1.5 flex items-center gap-2.5 rounded-2xl border border-[#dce6e2] bg-[#fbfaf8] px-3.5 transition focus-within:border-[#2a9d8f] focus-within:bg-white focus-within:ring-4 focus-within:ring-[#2a9d8f]/12">
+                <FiLock size={15} className="shrink-0 text-[#7a8b87]" />
                 <input
                   required
                   type={showPass ? "text" : "password"}
                   placeholder="minimum 6 characters"
                   value={form.password}
                   onChange={(e) => setForm({ ...form, password: e.target.value })}
-                  className="w-full border-0 bg-transparent py-3 text-sm text-[#1a2e1f] placeholder-[#b8c9bb] outline-none"
+                  className="w-full border-0 bg-transparent py-3 text-sm text-[#162623] placeholder-[#9baba7] outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPass((v) => !v)}
-                  className="shrink-0 p-1 text-[#8fa898] hover:text-[#4a5c4f]"
+                  className="shrink-0 p-1 text-[#7a8b87] hover:text-[#162623]"
                 >
                   {showPass ? <FiEyeOff size={15} /> : <FiEye size={15} />}
                 </button>
               </div>
             </label>
 
-            <label className="block text-[13px] font-semibold text-[#4a5c4f]">
+            <label className="block text-[13px] font-semibold text-[#3f524e]">
               Confirm password
-              <div className="mt-1.5 flex items-center gap-2.5 rounded-xl border border-[#d1ddd3] bg-white px-3.5 transition focus-within:border-[#3a7c59] focus-within:ring-2 focus-within:ring-[#3a7c59]/15">
-                <FiLock size={15} className="shrink-0 text-[#8fa898]" />
+              <div className="mt-1.5 flex items-center gap-2.5 rounded-2xl border border-[#dce6e2] bg-[#fbfaf8] px-3.5 transition focus-within:border-[#2a9d8f] focus-within:bg-white focus-within:ring-4 focus-within:ring-[#2a9d8f]/12">
+                <FiLock size={15} className="shrink-0 text-[#7a8b87]" />
                 <input
                   required
                   type={showPass ? "text" : "password"}
                   placeholder="re-enter password"
                   value={form.confirmPassword}
                   onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })}
-                  className="w-full border-0 bg-transparent py-3 text-sm text-[#1a2e1f] placeholder-[#b8c9bb] outline-none"
+                  className="w-full border-0 bg-transparent py-3 text-sm text-[#162623] placeholder-[#9baba7] outline-none"
                 />
               </div>
             </label>
@@ -157,14 +159,14 @@ export default function Register() {
             <button
               type="submit"
               disabled={loading}
-              className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-[#3a7c59] py-3.5 text-sm font-bold text-white shadow-sm shadow-[#3a7c59]/20 transition hover:bg-[#2d6347] disabled:opacity-60"
+              className="mt-2 flex w-full items-center justify-center gap-2 rounded-full bg-[#2a9d8f] py-3.5 text-sm font-bold text-white shadow-md shadow-[#2a9d8f]/25 transition hover:bg-[#21867a] disabled:opacity-60"
             >
               {loading ? "Creating account…" : <>Create member account <FiArrowRight size={16} /></>}
             </button>
 
-            <p className="pt-2 text-center text-xs text-[#6b7f72]">
+            <p className="pt-2 text-center text-xs text-[#6b7d79]">
               Already registered?{" "}
-              <Link to="/login" className="font-semibold text-[#3a7c59] hover:underline">
+              <Link to="/login" className="font-semibold text-[#2a9d8f] hover:underline">
                 Sign in
               </Link>
             </p>

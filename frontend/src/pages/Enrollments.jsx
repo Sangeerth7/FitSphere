@@ -201,7 +201,7 @@ export default function Enrollments() {
       label: "Billing",
       render: (row) => (
         <div className="text-xs leading-tight">
-          <div className="font-bold text-[#1a2e1f]">
+          <div className="font-bold text-[#162623]">
             ₹{Number(row.total_amount ?? row.plan_price ?? 0).toLocaleString()}
           </div>
           {Number(row.due_amount || 0) > 0 ? (
@@ -209,7 +209,7 @@ export default function Enrollments() {
               Due ₹{Number(row.due_amount).toLocaleString()}
             </span>
           ) : (
-            <span className="text-[#3a7c59]">Settled</span>
+            <span className="text-[#2a9d8f]">Settled</span>
           )}
         </div>
       ),
@@ -220,7 +220,7 @@ export default function Enrollments() {
       label: "Actions",
       render: (row) => (
         <div className="flex gap-1">
-          <button onClick={() => renew(row)} title="Renew enrollment" className="rounded-lg p-2 text-[#4d6075] hover:bg-[#e8f5ee] hover:text-[#2d6347] transition">
+          <button onClick={() => renew(row)} title="Renew enrollment" className="rounded-lg p-2 text-[#4d6075] hover:bg-[#e3f4f1] hover:text-[#1d6e64] transition">
             <FiRotateCw size={14} />
           </button>
           <button onClick={() => openEdit(row)} title="Edit enrollment" className="rounded-lg p-2 text-[#4d6075] hover:bg-[#0f3a37] hover:text-[#14b8a6] transition">
@@ -320,7 +320,7 @@ export default function Enrollments() {
             </div>
 
             {billingPreview && (
-              <div className="rounded-xl border border-[#d1ddd3] bg-[#f5f7f5] p-3 text-xs text-[#4a5c4f] space-y-1">
+              <div className="rounded-xl border border-[#dce6e2] bg-[#fbf7f2] p-3 text-xs text-[#3f524e] space-y-1">
                 <div className="flex justify-between">
                   <span>Plan subtotal</span>
                   <span>₹{billingPreview.subtotal.toLocaleString()}</span>
@@ -333,7 +333,7 @@ export default function Enrollments() {
                   <span>GST ({billingPreview.gstRate}%)</span>
                   <span>+₹{billingPreview.gst.toLocaleString()}</span>
                 </div>
-                <div className="flex justify-between border-t border-[#d1ddd3] pt-1 text-sm font-bold text-[#1a2e1f]">
+                <div className="flex justify-between border-t border-[#dce6e2] pt-1 text-sm font-bold text-[#162623]">
                   <span>Total payable</span>
                   <span>₹{billingPreview.total.toLocaleString()}</span>
                 </div>

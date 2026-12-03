@@ -159,18 +159,18 @@ export default function Payments() {
       label: "Receipt",
       render: (row) => (
         <div className="text-xs">
-          <div className="font-semibold text-[#1a2e1f]">{row.receipt_number || `#${row.id}`}</div>
-          <div className="text-[11px] text-[#6b7f72]">{row.transaction_id || ""}</div>
+          <div className="font-semibold text-[#162623]">{row.receipt_number || `#${row.id}`}</div>
+          <div className="text-[11px] text-[#5e716d]">{row.transaction_id || ""}</div>
         </div>
       ),
     },
-    { key: "enrollment", label: "Enrollment", render: (row) => <span className="font-medium text-[#1a2e1f]">{enrollmentLabel(row)}</span> },
+    { key: "enrollment", label: "Enrollment", render: (row) => <span className="font-medium text-[#162623]">{enrollmentLabel(row)}</span> },
     {
       key: "amount",
       label: "Amount",
       render: (row) => (
         <div>
-          <div className="font-bold text-[#1a2e1f]">₹{Number(row.amount).toLocaleString()}</div>
+          <div className="font-bold text-[#162623]">₹{Number(row.amount).toLocaleString()}</div>
           {Number(row.enrollment_due || 0) > 0 && (
             <div className="text-[11px] text-amber-600">Due ₹{Number(row.enrollment_due).toLocaleString()}</div>
           )}
@@ -189,7 +189,7 @@ export default function Payments() {
             <button
               onClick={() => approvePayment(row)}
               title="Approve & Mark Paid"
-              className="rounded-lg p-2 text-amber-600 hover:bg-[#e8f5ee] hover:text-[#2d6347] transition"
+              className="rounded-lg p-2 text-amber-600 hover:bg-[#e3f4f1] hover:text-[#1d6e64] transition"
             >
               <FiCheckCircle size={15} />
             </button>
@@ -197,7 +197,7 @@ export default function Payments() {
           <button
             onClick={() => openReceipt(row)}
             title="View itemized receipt"
-            className="rounded-lg p-2 text-[#4d6075] hover:bg-[#e8f5ee] hover:text-[#2d6347] transition"
+            className="rounded-lg p-2 text-[#4d6075] hover:bg-[#e3f4f1] hover:text-[#1d6e64] transition"
           >
             <FiFileText size={15} />
           </button>
@@ -254,16 +254,16 @@ export default function Payments() {
             </SelectField>
 
             {selectedEnrollment && (
-              <div className="rounded-xl border border-[#c0deca] bg-[#f5f7f5] px-4 py-3 text-xs space-y-1 text-[#4a5c4f]">
+              <div className="rounded-xl border border-[#bde2dc] bg-[#fbf7f2] px-4 py-3 text-xs space-y-1 text-[#3f524e]">
                 <div className="flex justify-between">
                   <span>Total (incl. GST &amp; discount)</span>
-                  <span className="font-semibold text-[#1a2e1f]">₹{Number(selectedEnrollment.total_amount ?? 0).toLocaleString()}</span>
+                  <span className="font-semibold text-[#162623]">₹{Number(selectedEnrollment.total_amount ?? 0).toLocaleString()}</span>
                 </div>
                 <div className="flex justify-between">
                   <span>Paid so far</span>
                   <span>₹{Number(selectedEnrollment.paid_amount ?? 0).toLocaleString()}</span>
                 </div>
-                <div className="flex justify-between border-t border-[#d1ddd3] pt-1 text-sm font-bold text-[#2d6347]">
+                <div className="flex justify-between border-t border-[#dce6e2] pt-1 text-sm font-bold text-[#1d6e64]">
                   <span>Remaining due</span>
                   <span>₹{Number(selectedEnrollment.due_amount ?? 0).toLocaleString()}</span>
                 </div>
@@ -320,48 +320,48 @@ export default function Payments() {
           onClose={() => setReceipt(null)}
           size="sm"
         >
-          <dl className="divide-y divide-[#e8ede9] text-sm">
+          <dl className="divide-y divide-[#e6ece8] text-sm">
             <div className="flex justify-between gap-4 py-2.5">
-              <dt className="text-[#6b7f72]">Member</dt>
-              <dd className="font-semibold text-[#1a2e1f]">{receipt.member}</dd>
+              <dt className="text-[#5e716d]">Member</dt>
+              <dd className="font-semibold text-[#162623]">{receipt.member}</dd>
             </div>
             <div className="flex justify-between gap-4 py-2.5">
-              <dt className="text-[#6b7f72]">Plan</dt>
-              <dd className="font-medium text-[#1a2e1f]">{receipt.plan} ({receipt.plan_tier})</dd>
+              <dt className="text-[#5e716d]">Plan</dt>
+              <dd className="font-medium text-[#162623]">{receipt.plan} ({receipt.plan_tier})</dd>
             </div>
             <div className="flex justify-between gap-4 py-2.5">
-              <dt className="text-[#6b7f72]">Subtotal</dt>
+              <dt className="text-[#5e716d]">Subtotal</dt>
               <dd>₹{Number(receipt.subtotal_amount).toLocaleString()}</dd>
             </div>
             <div className="flex justify-between gap-4 py-2.5">
-              <dt className="text-[#6b7f72]">Discount</dt>
+              <dt className="text-[#5e716d]">Discount</dt>
               <dd>−₹{Number(receipt.discount_amount).toLocaleString()}</dd>
             </div>
             <div className="flex justify-between gap-4 py-2.5">
-              <dt className="text-[#6b7f72]">GST ({receipt.gst_rate}%)</dt>
+              <dt className="text-[#5e716d]">GST ({receipt.gst_rate}%)</dt>
               <dd>+₹{Number(receipt.gst_amount).toLocaleString()}</dd>
             </div>
             <div className="flex justify-between gap-4 py-2.5">
-              <dt className="text-[#6b7f72]">Invoice total</dt>
+              <dt className="text-[#5e716d]">Invoice total</dt>
               <dd className="font-semibold">₹{Number(receipt.total_amount).toLocaleString()}</dd>
             </div>
             <div className="flex justify-between gap-4 py-2.5">
-              <dt className="text-[#6b7f72]">Amount paid</dt>
-              <dd className="font-bold text-[#2d6347]">₹{Number(receipt.amount_paid).toLocaleString()}</dd>
+              <dt className="text-[#5e716d]">Amount paid</dt>
+              <dd className="font-bold text-[#1d6e64]">₹{Number(receipt.amount_paid).toLocaleString()}</dd>
             </div>
             <div className="flex justify-between gap-4 py-2.5">
-              <dt className="text-[#6b7f72]">Due remaining</dt>
+              <dt className="text-[#5e716d]">Due remaining</dt>
               <dd className="font-semibold text-amber-600">₹{Number(receipt.due_remaining).toLocaleString()}</dd>
             </div>
             <div className="flex justify-between gap-4 py-2.5">
-              <dt className="text-[#6b7f72]">Method &amp; Status</dt>
+              <dt className="text-[#5e716d]">Method &amp; Status</dt>
               <dd className="flex items-center gap-2">
                 {methodBadge(receipt.payment_method)}
                 <Badge variant={paymentStatusVariant(receipt.status)}>{receipt.status}</Badge>
               </dd>
             </div>
           </dl>
-          <div className="mt-4 flex justify-end border-t border-[#e8ede9] pt-4">
+          <div className="mt-4 flex justify-end border-t border-[#e6ece8] pt-4">
             <Button size="sm" onClick={() => setReceipt(null)}>Close</Button>
           </div>
         </Modal>

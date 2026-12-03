@@ -90,10 +90,10 @@ export default function QrScannerPanel({ onScanned }) {
   }, [cameraActive]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="rounded-2xl border border-[#e8ede9] bg-white p-5 shadow-sm space-y-4">
+    <div className="rounded-3xl border border-[#e6ece8] bg-white p-5 shadow-sm space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-wider text-[#3a7c59]">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#2a9d8f]">
             Shared Gym Desk Kiosk
           </p>
           <h3 className="text-lg font-extrabold text-[#1a251e]">
@@ -131,7 +131,7 @@ export default function QrScannerPanel({ onScanned }) {
           value={code}
           onChange={(e) => setCode(e.target.value)}
           placeholder="Focus here for USB QR scanner, or paste FITSPHERE-MEMBER:..."
-          className="flex-1 min-w-[240px] rounded-xl border border-[#d6dfd9] bg-[#f8faf9] px-3.5 py-2.5 text-sm text-[#1a251e] outline-none focus:border-[#3a7c59]"
+          className="flex-1 min-w-[240px] rounded-xl border border-[#d6dfd9] bg-[#f8faf9] px-3.5 py-2.5 text-sm text-[#1a251e] outline-none focus:border-[#2a9d8f]"
         />
         <Button type="submit" disabled={scanning || !code.trim()}>
           {scanning ? <FiRefreshCw className="animate-spin" size={15} /> : null}

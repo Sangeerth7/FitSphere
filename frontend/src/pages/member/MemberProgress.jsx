@@ -46,7 +46,7 @@ function currentStreak(records) {
 function WeightTrendChart({ series }) {
   if (!series || series.length === 0) {
     return (
-      <p className="py-8 text-center text-sm text-[#6b7f72]">
+      <p className="py-8 text-center text-sm text-[#5e716d]">
         Log at least two measurements to visualize your weight and BMI trend.
       </p>
     );
@@ -73,23 +73,23 @@ function WeightTrendChart({ series }) {
   return (
     <div className="space-y-3">
       <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-44 overflow-visible">
-        <line x1={padX} y1={padY} x2={w - padX} y2={padY} stroke="#e8ede9" strokeDasharray="3 3" />
-        <line x1={padX} y1={h - padY} x2={w - padX} y2={h - padY} stroke="#e8ede9" strokeDasharray="3 3" />
+        <line x1={padX} y1={padY} x2={w - padX} y2={padY} stroke="#e6ece8" strokeDasharray="3 3" />
+        <line x1={padX} y1={h - padY} x2={w - padX} y2={h - padY} stroke="#e6ece8" strokeDasharray="3 3" />
         {coords.length > 1 && (
-          <polyline fill="none" stroke="#3a7c59" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" points={polyline} />
+          <polyline fill="none" stroke="#2a9d8f" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" points={polyline} />
         )}
         {coords.map(({ x, y, pt }) => (
           <g key={pt.id}>
-            <circle cx={x} cy={y} r="5" fill="#2d6347" stroke="#ffffff" strokeWidth="2">
+            <circle cx={x} cy={y} r="5" fill="#1d6e64" stroke="#ffffff" strokeWidth="2">
               <title>{`${pt.recorded_at}: ${pt.weight} kg${pt.bmi ? ` (BMI ${pt.bmi})` : ""}`}</title>
             </circle>
-            <text x={x} y={y - 10} textAnchor="middle" className="fill-[#1a2e1f] text-[10px] font-semibold">
+            <text x={x} y={y - 10} textAnchor="middle" className="fill-[#162623] text-[10px] font-semibold">
               {pt.weight}kg
             </text>
           </g>
         ))}
       </svg>
-      <div className="flex justify-between text-[11px] text-[#6b7f72] px-1">
+      <div className="flex justify-between text-[11px] text-[#5e716d] px-1">
         <span>{formatDate(series[0].recorded_at)}</span>
         <span>Min {minW} kg · Max {maxW} kg</span>
         <span>{formatDate(series[series.length - 1].recorded_at)}</span>
@@ -233,11 +233,11 @@ export default function MemberProgress() {
       </div>
 
       {/* Weight & BMI Trend Chart */}
-      <div className="rounded-2xl border border-[#e8ede9] bg-white p-6 shadow-sm space-y-4">
+      <div className="rounded-3xl border border-[#e6ece8] bg-white p-6 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#3a7c59]">History &amp; Trends</p>
-            <h2 className="mt-1 font-display text-lg font-bold text-[#1a2e1f]">Weight &amp; BMI progression</h2>
+            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#2a9d8f]">History &amp; Trends</p>
+            <h2 className="mt-1 font-display text-lg font-bold text-[#162623]">Weight &amp; BMI progression</h2>
           </div>
           {summary?.weight_change != null && (
             <Badge variant={Number(summary.weight_change) <= 0 ? "green" : "amber"}>
@@ -249,12 +249,12 @@ export default function MemberProgress() {
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <div className="rounded-2xl border border-[#e8ede9] bg-white p-6 shadow-sm">
+        <div className="rounded-3xl border border-[#e6ece8] bg-white p-6 shadow-sm">
           <div className="flex items-center gap-2">
-            <FiUsers size={15} className="text-[#3a7c59]" />
-            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#3a7c59]">Body metrics</p>
+            <FiUsers size={15} className="text-[#2a9d8f]" />
+            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#2a9d8f]">Body metrics</p>
           </div>
-          <h2 className="mt-2 font-display text-lg font-bold text-[#1a2e1f]">Physical snapshot</h2>
+          <h2 className="mt-2 font-display text-lg font-bold text-[#162623]">Physical snapshot</h2>
           {member ? (
             <dl className="mt-4 space-y-2">
               {[
@@ -263,36 +263,36 @@ export default function MemberProgress() {
                 ["BMI", bmi ? `${bmi} (${bmiCat.label})` : "—"],
                 ["Fitness goal", member.goal ? titleCase(member.goal) : "—"],
               ].map(([key, val]) => (
-                <div key={key} className="flex items-center justify-between rounded-xl bg-[#f7faf7] px-4 py-2.5">
-                  <dt className="text-sm text-[#6b7f72]">{key}</dt>
-                  <dd className="text-sm font-semibold text-[#1a2e1f]">{val}</dd>
+                <div key={key} className="flex items-center justify-between rounded-xl bg-[#fbf9f6] px-4 py-2.5">
+                  <dt className="text-sm text-[#5e716d]">{key}</dt>
+                  <dd className="text-sm font-semibold text-[#162623]">{val}</dd>
                 </div>
               ))}
             </dl>
           ) : (
-            <p className="mt-4 text-sm text-[#8fa898]">{loading ? "Loading…" : "Profile not found."}</p>
+            <p className="mt-4 text-sm text-[#7a8b87]">{loading ? "Loading…" : "Profile not found."}</p>
           )}
         </div>
 
         {/* Logged History List */}
-        <div className="rounded-2xl border border-[#e8ede9] bg-white p-6 shadow-sm space-y-3">
+        <div className="rounded-3xl border border-[#e6ece8] bg-white p-6 shadow-sm space-y-3">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#3a7c59]">Measurements</p>
-              <h2 className="mt-1 font-display text-lg font-bold text-[#1a2e1f]">Recent entries ({series.length})</h2>
+              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#2a9d8f]">Measurements</p>
+              <h2 className="mt-1 font-display text-lg font-bold text-[#162623]">Recent entries ({series.length})</h2>
             </div>
           </div>
           {series.length === 0 ? (
-            <p className="text-sm text-[#6b7f72]">No measurements logged yet.</p>
+            <p className="text-sm text-[#5e716d]">No measurements logged yet.</p>
           ) : (
             <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
               {[...series].reverse().map((log) => (
-                <div key={log.id} className="flex items-center justify-between rounded-xl border border-[#e8ede9] bg-[#f7faf7] px-4 py-2.5 text-sm">
+                <div key={log.id} className="flex items-center justify-between rounded-xl border border-[#e6ece8] bg-[#fbf9f6] px-4 py-2.5 text-sm">
                   <div>
-                    <p className="font-semibold text-[#1a2e1f]">
+                    <p className="font-semibold text-[#162623]">
                       {log.weight} kg {log.bmi ? `· BMI ${log.bmi}` : ""} {log.body_fat_pct ? `· ${log.body_fat_pct}% BF` : ""}
                     </p>
-                    <p className="text-xs text-[#6b7f72]">
+                    <p className="text-xs text-[#5e716d]">
                       {formatDate(log.recorded_at)}
                       {log.waist_cm ? ` · Waist ${log.waist_cm}cm` : ""}
                       {log.notes ? ` · ${log.notes}` : ""}
@@ -301,7 +301,7 @@ export default function MemberProgress() {
                   <button
                     onClick={() => deleteLog(log.id)}
                     title="Delete entry"
-                    className="rounded-lg p-1.5 text-[#6b7f72] hover:bg-rose-50 hover:text-rose-600"
+                    className="rounded-lg p-1.5 text-[#5e716d] hover:bg-rose-50 hover:text-rose-600"
                   >
                     <FiTrash2 size={14} />
                   </button>

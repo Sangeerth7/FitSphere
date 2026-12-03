@@ -173,17 +173,17 @@ export default function TemplatesPanel({
 
   const shellClass = dark
     ? "rounded-2xl border border-[#1e2a3a] bg-[#0d1520] p-5 text-[#f0f4f8]"
-    : "rounded-2xl border border-[#e8ede9] bg-white p-5 shadow-sm text-[#1a2e1f]";
-  const subTextClass = dark ? "text-xs text-[#4d6075]" : "text-xs text-[#6b7f72]";
+    : "rounded-3xl border border-[#e6ece8] bg-white p-5 shadow-sm text-[#162623]";
+  const subTextClass = dark ? "text-xs text-[#4d6075]" : "text-xs text-[#5e716d]";
   const inputClass = dark
     ? "w-full rounded-xl border border-[#1e2a3a] bg-[#0b0f14] px-3 py-2 text-sm text-[#f0f4f8] outline-none"
-    : "w-full rounded-xl border border-[#d1ddd3] bg-white px-3 py-2 text-sm text-[#1a2e1f] outline-none";
+    : "w-full rounded-xl border border-[#dce6e2] bg-white px-3 py-2 text-sm text-[#162623] outline-none";
 
   return (
     <div className={shellClass}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <FiBookmark className={dark ? "text-[#14b8a6]" : "text-[#3a7c59]"} size={17} />
+          <FiBookmark className={dark ? "text-[#14b8a6]" : "text-[#2a9d8f]"} size={17} />
           <div>
             <h3 className="font-display text-sm font-bold">
               {isWorkout ? "Workout Templates" : "Diet Templates"} ({templates.length})
@@ -199,7 +199,7 @@ export default function TemplatesPanel({
           className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
             dark
               ? "border border-[#1e2a3a] bg-[#0b0f14] text-[#c8d6e5] hover:border-[#14b8a6]"
-              : "border border-[#d1ddd3] bg-[#f7faf7] text-[#2d6347] hover:bg-[#e8f5ee]"
+              : "border border-[#dce6e2] bg-[#fbf9f6] text-[#1d6e64] hover:bg-[#e3f4f1]"
           }`}
         >
           <FiPlus size={13} /> {showCreate ? "Close" : "New Template"}
@@ -268,7 +268,7 @@ export default function TemplatesPanel({
             type="submit"
             disabled={creating}
             className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white ${
-              dark ? "bg-[#14b8a6] hover:bg-[#0d9488]" : "bg-[#3a7c59] hover:bg-[#2d6347]"
+              dark ? "bg-[#14b8a6] hover:bg-[#0d9488]" : "bg-[#2a9d8f] hover:bg-[#1d6e64]"
             }`}
           >
             {creating ? "Saving..." : "Save Template"}
@@ -278,7 +278,7 @@ export default function TemplatesPanel({
 
       {error && <p className="mt-3 text-xs font-medium text-red-500">{error}</p>}
       {message && (
-        <p className={`mt-3 flex items-center gap-1.5 text-xs font-medium ${dark ? "text-[#14b8a6]" : "text-[#2d6347]"}`}>
+        <p className={`mt-3 flex items-center gap-1.5 text-xs font-medium ${dark ? "text-[#14b8a6]" : "text-[#1d6e64]"}`}>
           <FiCheckCircle size={13} /> {message}
         </p>
       )}
@@ -297,7 +297,7 @@ export default function TemplatesPanel({
               <div
                 key={tpl.id}
                 className={`rounded-xl border p-3.5 ${
-                  dark ? "border-[#1e2a3a] bg-[#0b0f14]" : "border-[#f0f5f1] bg-[#f7faf7]"
+                  dark ? "border-[#1e2a3a] bg-[#0b0f14]" : "border-[#eff4f1] bg-[#fbf9f6]"
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -325,7 +325,7 @@ export default function TemplatesPanel({
                   disabled={!effectiveMember || busyId === tpl.id}
                   onClick={() => applyTemplate(tpl)}
                   className={`mt-3 w-full rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition disabled:opacity-50 ${
-                    dark ? "bg-[#14b8a6] hover:bg-[#0d9488]" : "bg-[#3a7c59] hover:bg-[#2d6347]"
+                    dark ? "bg-[#14b8a6] hover:bg-[#0d9488]" : "bg-[#2a9d8f] hover:bg-[#1d6e64]"
                   }`}
                 >
                   {busyId === tpl.id ? "Applying..." : "Apply to Member"}

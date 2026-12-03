@@ -129,50 +129,50 @@ export default function Reports() {
       <Alert>{error}</Alert>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-[#e8ede9] bg-white p-5 shadow-sm">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-[#8fa898]">
+        <div className="rounded-3xl border border-[#e6ece8] bg-white p-5 shadow-sm">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#7a8b87]">
             Revenue Collected
           </p>
-          <p className="mt-2 font-display text-2xl font-extrabold text-[#2d6347]">
+          <p className="mt-2 font-display text-2xl font-extrabold text-[#1d6e64]">
             {formatMoney(revenue.total_collected)}
           </p>
-          <p className="mt-1 text-xs text-[#6b7f72]">{revenue.paid_count || 0} paid transactions</p>
+          <p className="mt-1 text-xs text-[#5e716d]">{revenue.paid_count || 0} paid transactions</p>
         </div>
-        <div className="rounded-2xl border border-[#e8ede9] bg-white p-5 shadow-sm">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-[#8fa898]">
+        <div className="rounded-3xl border border-[#e6ece8] bg-white p-5 shadow-sm">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#7a8b87]">
             Pending Dues
           </p>
           <p className="mt-2 font-display text-2xl font-extrabold text-amber-600">
             {formatMoney(revenue.total_pending)}
           </p>
-          <p className="mt-1 text-xs text-[#6b7f72]">
+          <p className="mt-1 text-xs text-[#5e716d]">
             {memberships.pending_payment || 0} awaiting verification
           </p>
         </div>
-        <div className="rounded-2xl border border-[#e8ede9] bg-white p-5 shadow-sm">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-[#8fa898]">
+        <div className="rounded-3xl border border-[#e6ece8] bg-white p-5 shadow-sm">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#7a8b87]">
             Active Memberships
           </p>
-          <p className="mt-2 font-display text-2xl font-extrabold text-[#1a2e1f]">
+          <p className="mt-2 font-display text-2xl font-extrabold text-[#162623]">
             {memberships.active || 0}
           </p>
-          <p className="mt-1 text-xs text-[#6b7f72]">
+          <p className="mt-1 text-xs text-[#5e716d]">
             {memberships.expired || 0} expired · {memberships.cancelled || 0} cancelled
           </p>
         </div>
-        <div className="rounded-2xl border border-[#e8ede9] bg-white p-5 shadow-sm">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-[#8fa898]">
+        <div className="rounded-3xl border border-[#e6ece8] bg-white p-5 shadow-sm">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#7a8b87]">
             Expiring (Next 7 Days)
           </p>
           <p className="mt-2 font-display text-2xl font-extrabold text-rose-600">
             {memberships.expiring_in_7_days || 0}
           </p>
-          <p className="mt-1 text-xs text-[#6b7f72]">Eligible for renewal reminders</p>
+          <p className="mt-1 text-xs text-[#5e716d]">Eligible for renewal reminders</p>
         </div>
       </div>
 
-      <div className="rounded-2xl border border-[#e8ede9] bg-white p-5 shadow-sm">
-        <h2 className="font-display text-base font-bold text-[#1a2e1f]">
+      <div className="rounded-3xl border border-[#e6ece8] bg-white p-5 shadow-sm">
+        <h2 className="font-display text-base font-bold text-[#162623]">
           Operations Snapshot (Last 30 Days)
         </h2>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -185,17 +185,17 @@ export default function Reports() {
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <div className="rounded-2xl border border-[#e8ede9] bg-white p-5 shadow-sm">
-          <h2 className="font-display text-base font-bold text-[#1a2e1f]">
+        <div className="rounded-3xl border border-[#e6ece8] bg-white p-5 shadow-sm">
+          <h2 className="font-display text-base font-bold text-[#162623]">
             Revenue by Payment Method
           </h2>
           {byMethod.length === 0 ? (
-            <p className="mt-3 text-sm text-[#8fa898]">No paid transactions recorded yet.</p>
+            <p className="mt-3 text-sm text-[#7a8b87]">No paid transactions recorded yet.</p>
           ) : (
             <div className="mt-3 overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
-                  <tr className="border-b border-[#e8ede9] text-xs uppercase text-[#8fa898]">
+                  <tr className="border-b border-[#e6ece8] text-xs uppercase text-[#7a8b87]">
                     <th className="py-2 pr-3">Method</th>
                     <th className="py-2 pr-3">Transactions</th>
                     <th className="py-2 text-right">Collected</th>
@@ -204,11 +204,11 @@ export default function Reports() {
                 <tbody>
                   {byMethod.map((row) => (
                     <tr key={row.payment_method} className="border-b border-[#f3f6f4] last:border-0">
-                      <td className="py-2.5 pr-3 font-medium text-[#1a2e1f]">
+                      <td className="py-2.5 pr-3 font-medium text-[#162623]">
                         {titleCase(row.payment_method)}
                       </td>
-                      <td className="py-2.5 pr-3 text-[#6b7f72]">{row.count}</td>
-                      <td className="py-2.5 text-right font-semibold text-[#2d6347]">
+                      <td className="py-2.5 pr-3 text-[#5e716d]">{row.count}</td>
+                      <td className="py-2.5 text-right font-semibold text-[#1d6e64]">
                         {formatMoney(row.total)}
                       </td>
                     </tr>
@@ -219,17 +219,17 @@ export default function Reports() {
           )}
         </div>
 
-        <div className="rounded-2xl border border-[#e8ede9] bg-white p-5 shadow-sm">
-          <h2 className="font-display text-base font-bold text-[#1a2e1f]">
+        <div className="rounded-3xl border border-[#e6ece8] bg-white p-5 shadow-sm">
+          <h2 className="font-display text-base font-bold text-[#162623]">
             Active Membership Plan Mix
           </h2>
           {planBreakdown.length === 0 ? (
-            <p className="mt-3 text-sm text-[#8fa898]">No active plan enrollments yet.</p>
+            <p className="mt-3 text-sm text-[#7a8b87]">No active plan enrollments yet.</p>
           ) : (
             <div className="mt-3 overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
-                  <tr className="border-b border-[#e8ede9] text-xs uppercase text-[#8fa898]">
+                  <tr className="border-b border-[#e6ece8] text-xs uppercase text-[#7a8b87]">
                     <th className="py-2 pr-3">Plan</th>
                     <th className="py-2 pr-3">Active</th>
                     <th className="py-2 text-right">Plan Value</th>
@@ -241,12 +241,12 @@ export default function Reports() {
                       key={`${row.plan}-${row.tier}-${index}`}
                       className="border-b border-[#f3f6f4] last:border-0"
                     >
-                      <td className="py-2.5 pr-3 font-medium text-[#1a2e1f]">
+                      <td className="py-2.5 pr-3 font-medium text-[#162623]">
                         {row.plan}{" "}
-                        <span className="text-xs text-[#8fa898]">({titleCase(row.tier)})</span>
+                        <span className="text-xs text-[#7a8b87]">({titleCase(row.tier)})</span>
                       </td>
-                      <td className="py-2.5 pr-3 text-[#6b7f72]">{row.enrollments}</td>
-                      <td className="py-2.5 text-right font-semibold text-[#1a2e1f]">
+                      <td className="py-2.5 pr-3 text-[#5e716d]">{row.enrollments}</td>
+                      <td className="py-2.5 text-right font-semibold text-[#162623]">
                         {formatMoney(row.revenue)}
                       </td>
                     </tr>

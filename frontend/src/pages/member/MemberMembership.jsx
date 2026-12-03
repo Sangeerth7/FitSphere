@@ -218,17 +218,17 @@ export default function MemberMembership() {
       <Alert>{error}</Alert>
       <Alert variant="success">{success}</Alert>
 
-      <div className="rounded-2xl border border-[#e8ede9] bg-white p-6 shadow-sm">
+      <div className="rounded-3xl border border-[#e6ece8] bg-white p-6 shadow-sm">
         {current ? (
           <div className="space-y-4">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#3a7c59]">Current subscription</p>
+                <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#2a9d8f]">Current subscription</p>
                 <div className="mt-1 flex items-center gap-2">
-                  <h2 className="font-display text-2xl font-bold text-[#1a2e1f]">{current.plan_name}</h2>
+                  <h2 className="font-display text-2xl font-bold text-[#162623]">{current.plan_name}</h2>
                   {current.plan_tier && <Badge variant="slate">{titleCase(current.plan_tier)}</Badge>}
                 </div>
-                <p className="mt-2 text-sm text-[#6b7f72]">
+                <p className="mt-2 text-sm text-[#5e716d]">
                   {formatDate(current.start_date)} – {formatDate(current.end_date)} · {current.duration_months} months
                 </p>
               </div>
@@ -245,43 +245,43 @@ export default function MemberMembership() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#e8ede9] bg-[#f5f7f5] p-4 text-sm sm:grid-cols-5">
+            <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#e6ece8] bg-[#fbf7f2] p-4 text-sm sm:grid-cols-5">
               <div>
-                <p className="text-[11px] font-semibold uppercase text-[#6b7f72]">Subtotal</p>
-                <p className="font-bold text-[#1a2e1f]">₹{Number(current.subtotal_amount ?? current.plan_price ?? 0).toLocaleString()}</p>
+                <p className="text-[11px] font-semibold uppercase text-[#5e716d]">Subtotal</p>
+                <p className="font-bold text-[#162623]">₹{Number(current.subtotal_amount ?? current.plan_price ?? 0).toLocaleString()}</p>
               </div>
               <div>
-                <p className="text-[11px] font-semibold uppercase text-[#6b7f72]">Discount</p>
-                <p className="font-bold text-[#1a2e1f]">−₹{Number(current.discount_amount ?? 0).toLocaleString()}</p>
+                <p className="text-[11px] font-semibold uppercase text-[#5e716d]">Discount</p>
+                <p className="font-bold text-[#162623]">−₹{Number(current.discount_amount ?? 0).toLocaleString()}</p>
               </div>
               <div>
-                <p className="text-[11px] font-semibold uppercase text-[#6b7f72]">GST ({current.gst_rate ?? 18}%)</p>
-                <p className="font-bold text-[#1a2e1f]">₹{Number(current.gst_amount ?? 0).toLocaleString()}</p>
+                <p className="text-[11px] font-semibold uppercase text-[#5e716d]">GST ({current.gst_rate ?? 18}%)</p>
+                <p className="font-bold text-[#162623]">₹{Number(current.gst_amount ?? 0).toLocaleString()}</p>
               </div>
               <div>
-                <p className="text-[11px] font-semibold uppercase text-[#6b7f72]">Paid</p>
-                <p className="font-bold text-[#2d6347]">₹{Number(current.paid_amount ?? 0).toLocaleString()}</p>
+                <p className="text-[11px] font-semibold uppercase text-[#5e716d]">Paid</p>
+                <p className="font-bold text-[#1d6e64]">₹{Number(current.paid_amount ?? 0).toLocaleString()}</p>
               </div>
               <div>
-                <p className="text-[11px] font-semibold uppercase text-[#6b7f72]">Due</p>
+                <p className="text-[11px] font-semibold uppercase text-[#5e716d]">Due</p>
                 <p className="font-bold text-amber-600">₹{Number(current.due_amount ?? 0).toLocaleString()}</p>
               </div>
             </div>
           </div>
         ) : (
-          <p className="text-sm text-[#6b7f72]">{loading ? "Loading your membership…" : "You do not have an enrollment yet."}</p>
+          <p className="text-sm text-[#5e716d]">{loading ? "Loading your membership…" : "You do not have an enrollment yet."}</p>
         )}
       </div>
 
       {!current && plans.length > 0 && (
         <div className="grid gap-4 sm:grid-cols-3">
           {plans.map((plan) => (
-            <div key={plan.id} className="rounded-2xl border border-[#e8ede9] bg-white p-5 shadow-sm flex flex-col justify-between gap-4">
+            <div key={plan.id} className="rounded-3xl border border-[#e6ece8] bg-white p-5 shadow-sm flex flex-col justify-between gap-4">
               <div>
                 <Badge variant="green">{titleCase(plan.tier || "silver")}</Badge>
-                <h3 className="mt-2 font-display text-lg font-bold text-[#1a2e1f]">{plan.name}</h3>
-                <p className="text-2xl font-bold text-[#2d6347] mt-1">₹{Number(plan.price).toLocaleString()}</p>
-                <p className="text-xs text-[#6b7f72]">{plan.duration_months} months · +18% GST</p>
+                <h3 className="mt-2 font-display text-lg font-bold text-[#162623]">{plan.name}</h3>
+                <p className="text-2xl font-bold text-[#1d6e64] mt-1">₹{Number(plan.price).toLocaleString()}</p>
+                <p className="text-xs text-[#5e716d]">{plan.duration_months} months · +18% GST</p>
               </div>
               <Button size="sm" onClick={() => handleEnrollPlan(plan)}>Enroll</Button>
             </div>
@@ -289,7 +289,7 @@ export default function MemberMembership() {
         </div>
       )}
 
-      <div className="overflow-hidden rounded-2xl border border-[#e8ede9] bg-white shadow-sm">
+      <div className="overflow-hidden rounded-3xl border border-[#e6ece8] bg-white shadow-sm">
         <Table
           loading={loading}
           rows={payments}
@@ -307,7 +307,7 @@ export default function MemberMembership() {
               render: (row) => (
                 <button
                   onClick={() => viewReceipt(row)}
-                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-[#2d6347] hover:bg-[#e8f5ee]"
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-[#1d6e64] hover:bg-[#e3f4f1]"
                 >
                   <FiFileText size={13} /> View
                 </button>
@@ -320,7 +320,7 @@ export default function MemberMembership() {
       {payOpen && payEnrollment && (
         <Modal title="Submit payment" eyebrow={payEnrollment.plan_name} onClose={() => setPayOpen(false)} size="sm">
           <form onSubmit={handleSubmitPayment} className="space-y-4">
-            <p className="text-xs text-[#6b7f72]">
+            <p className="text-xs text-[#5e716d]">
               Remaining due: <strong>₹{Number(payEnrollment.due_amount || 0).toLocaleString()}</strong>. Payments remain Pending until confirmed by an admin.
             </p>
             <Field
@@ -355,14 +355,14 @@ export default function MemberMembership() {
 
       {receipt && (
         <Modal title={receipt.receipt_number || "Receipt"} eyebrow={receipt.transaction_id} onClose={() => setReceipt(null)} size="sm">
-          <dl className="divide-y divide-[#e8ede9] text-sm">
-            <div className="flex justify-between py-2"><dt className="text-[#6b7f72]">Plan</dt><dd className="font-semibold">{receipt.plan} ({receipt.plan_tier})</dd></div>
-            <div className="flex justify-between py-2"><dt className="text-[#6b7f72]">Subtotal</dt><dd>₹{Number(receipt.subtotal_amount).toLocaleString()}</dd></div>
-            <div className="flex justify-between py-2"><dt className="text-[#6b7f72]">Discount</dt><dd>−₹{Number(receipt.discount_amount).toLocaleString()}</dd></div>
-            <div className="flex justify-between py-2"><dt className="text-[#6b7f72]">GST ({receipt.gst_rate}%)</dt><dd>+₹{Number(receipt.gst_amount).toLocaleString()}</dd></div>
-            <div className="flex justify-between py-2"><dt className="text-[#6b7f72]">Paid</dt><dd className="font-bold text-[#2d6347]">₹{Number(receipt.amount_paid).toLocaleString()}</dd></div>
-            <div className="flex justify-between py-2"><dt className="text-[#6b7f72]">Remaining due</dt><dd className="font-semibold text-amber-600">₹{Number(receipt.due_remaining).toLocaleString()}</dd></div>
-            <div className="flex justify-between py-2"><dt className="text-[#6b7f72]">Status</dt><dd><Badge variant={statusVariant[receipt.status] || "slate"}>{titleCase(receipt.status)}</Badge></dd></div>
+          <dl className="divide-y divide-[#e6ece8] text-sm">
+            <div className="flex justify-between py-2"><dt className="text-[#5e716d]">Plan</dt><dd className="font-semibold">{receipt.plan} ({receipt.plan_tier})</dd></div>
+            <div className="flex justify-between py-2"><dt className="text-[#5e716d]">Subtotal</dt><dd>₹{Number(receipt.subtotal_amount).toLocaleString()}</dd></div>
+            <div className="flex justify-between py-2"><dt className="text-[#5e716d]">Discount</dt><dd>−₹{Number(receipt.discount_amount).toLocaleString()}</dd></div>
+            <div className="flex justify-between py-2"><dt className="text-[#5e716d]">GST ({receipt.gst_rate}%)</dt><dd>+₹{Number(receipt.gst_amount).toLocaleString()}</dd></div>
+            <div className="flex justify-between py-2"><dt className="text-[#5e716d]">Paid</dt><dd className="font-bold text-[#1d6e64]">₹{Number(receipt.amount_paid).toLocaleString()}</dd></div>
+            <div className="flex justify-between py-2"><dt className="text-[#5e716d]">Remaining due</dt><dd className="font-semibold text-amber-600">₹{Number(receipt.due_remaining).toLocaleString()}</dd></div>
+            <div className="flex justify-between py-2"><dt className="text-[#5e716d]">Status</dt><dd><Badge variant={statusVariant[receipt.status] || "slate"}>{titleCase(receipt.status)}</Badge></dd></div>
           </dl>
         </Modal>
       )}

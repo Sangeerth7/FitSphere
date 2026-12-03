@@ -181,8 +181,8 @@ export default function Sessions() {
             onClick={() => setTab("schedule")}
             className={`rounded-xl px-4 py-2 text-sm font-semibold transition ${
               tab === "schedule"
-                ? "bg-[#3a7c59] text-white"
-                : "border border-[#d1ddd3] bg-white text-[#4a5c4f]"
+                ? "bg-[#2a9d8f] text-white"
+                : "border border-[#dce6e2] bg-white text-[#3f524e]"
             }`}
           >
             Schedule ({visibleSessions.length})
@@ -192,8 +192,8 @@ export default function Sessions() {
             onClick={() => setTab("bookings")}
             className={`rounded-xl px-4 py-2 text-sm font-semibold transition ${
               tab === "bookings"
-                ? "bg-[#3a7c59] text-white"
-                : "border border-[#d1ddd3] bg-white text-[#4a5c4f]"
+                ? "bg-[#2a9d8f] text-white"
+                : "border border-[#dce6e2] bg-white text-[#3f524e]"
             }`}
           >
             Bookings ({bookings.length})
@@ -213,8 +213,8 @@ export default function Sessions() {
                 onClick={() => setFilterType(val)}
                 className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                   filterType === val
-                    ? "bg-[#e8f5ee] text-[#2d6347]"
-                    : "border border-[#d1ddd3] bg-white text-[#64748b]"
+                    ? "bg-[#e3f4f1] text-[#1d6e64]"
+                    : "border border-[#dce6e2] bg-white text-[#64748b]"
                 }`}
               >
                 {lbl}
@@ -225,12 +225,12 @@ export default function Sessions() {
       </div>
 
       {loading ? (
-        <div className="rounded-2xl border border-[#e8ede9] bg-white p-10 text-center text-sm text-[#6b7f72]">
+        <div className="rounded-3xl border border-[#e6ece8] bg-white p-10 text-center text-sm text-[#5e716d]">
           Loading sessions...
         </div>
       ) : tab === "schedule" ? (
         visibleSessions.length === 0 ? (
-          <div className="rounded-2xl border border-[#e8ede9] bg-white p-10">
+          <div className="rounded-3xl border border-[#e6ece8] bg-white p-10">
             <EmptyState
               icon={FiCalendar}
               title="No Sessions Scheduled"
@@ -245,7 +245,7 @@ export default function Sessions() {
               return (
                 <div
                   key={s.id}
-                  className="rounded-2xl border border-[#e8ede9] bg-white p-5 shadow-sm flex flex-col justify-between gap-4"
+                  className="rounded-3xl border border-[#e6ece8] bg-white p-5 shadow-sm flex flex-col justify-between gap-4"
                 >
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
@@ -257,20 +257,20 @@ export default function Sessions() {
                           {titleCase(s.status)}
                         </Badge>
                       </div>
-                      <span className="text-xs font-bold text-[#3a7c59]">
+                      <span className="text-xs font-bold text-[#2a9d8f]">
                         {s.seats_left} / {s.capacity} left
                       </span>
                     </div>
-                    <h3 className="text-base font-extrabold text-[#1a2e1f]">{s.title}</h3>
+                    <h3 className="text-base font-extrabold text-[#162623]">{s.title}</h3>
                     <p className="text-xs text-[#64748b]">
                       {formatDate(s.date)} · {String(s.start_time).slice(0, 5)} – {String(s.end_time).slice(0, 5)} · {s.location}
                     </p>
                     {s.trainer_name && (
-                      <p className="text-xs font-semibold text-[#3a7c59]">
+                      <p className="text-xs font-semibold text-[#2a9d8f]">
                         Coach: {s.trainer_name}
                       </p>
                     )}
-                    {s.description && <p className="text-sm text-[#4a5c4f]">{s.description}</p>}
+                    {s.description && <p className="text-sm text-[#3f524e]">{s.description}</p>}
                   </div>
 
                   <div className="flex flex-wrap gap-2">
@@ -297,7 +297,7 @@ export default function Sessions() {
           </div>
         )
       ) : bookings.length === 0 ? (
-        <div className="rounded-2xl border border-[#e8ede9] bg-white p-10">
+        <div className="rounded-3xl border border-[#e6ece8] bg-white p-10">
           <EmptyState
             icon={FiCalendar}
             title="No Bookings Yet"
@@ -309,11 +309,11 @@ export default function Sessions() {
           {bookings.map((b) => (
             <div
               key={b.id}
-              className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#e8ede9] bg-white p-4 shadow-sm"
+              className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-[#e6ece8] bg-white p-4 shadow-sm"
             >
               <div>
                 <div className="flex items-center gap-2">
-                  <h4 className="font-bold text-sm text-[#1a2e1f]">{b.session_title}</h4>
+                  <h4 className="font-bold text-sm text-[#162623]">{b.session_title}</h4>
                   <Badge variant={b.status === "booked" || b.status === "attended" ? "green" : "rose"}>
                     {titleCase(b.status)}
                   </Badge>
@@ -348,7 +348,7 @@ export default function Sessions() {
               onChange={(e) => setForm({ ...form, title: e.target.value })}
               required
               placeholder="Session Title *"
-              className="w-full rounded-xl border border-[#d1ddd3] px-3 py-2 text-sm"
+              className="w-full rounded-xl border border-[#dce6e2] px-3 py-2 text-sm"
             />
             <div className="grid grid-cols-2 gap-3">
               <select
@@ -360,7 +360,7 @@ export default function Sessions() {
                     capacity: e.target.value === "personal_training" ? "1" : "12",
                   })
                 }
-                className="rounded-xl border border-[#d1ddd3] px-3 py-2 text-sm"
+                className="rounded-xl border border-[#dce6e2] px-3 py-2 text-sm"
               >
                 <option value="group_class">Group Class</option>
                 <option value="personal_training">1-on-1 PT</option>
@@ -368,7 +368,7 @@ export default function Sessions() {
               <select
                 value={form.category}
                 onChange={(e) => setForm({ ...form, category: e.target.value })}
-                className="rounded-xl border border-[#d1ddd3] px-3 py-2 text-sm"
+                className="rounded-xl border border-[#dce6e2] px-3 py-2 text-sm"
               >
                 <option value="hiit">HIIT</option>
                 <option value="strength">Strength</option>
@@ -382,7 +382,7 @@ export default function Sessions() {
               <select
                 value={form.trainer}
                 onChange={(e) => setForm({ ...form, trainer: e.target.value })}
-                className="w-full rounded-xl border border-[#d1ddd3] px-3 py-2 text-sm"
+                className="w-full rounded-xl border border-[#dce6e2] px-3 py-2 text-sm"
               >
                 <option value="">Optional Coach / Trainer</option>
                 {trainers.map((t) => (
@@ -398,21 +398,21 @@ export default function Sessions() {
                 value={form.date}
                 onChange={(e) => setForm({ ...form, date: e.target.value })}
                 required
-                className="rounded-xl border border-[#d1ddd3] px-3 py-2 text-sm"
+                className="rounded-xl border border-[#dce6e2] px-3 py-2 text-sm"
               />
               <input
                 type="time"
                 value={form.start_time}
                 onChange={(e) => setForm({ ...form, start_time: e.target.value })}
                 required
-                className="rounded-xl border border-[#d1ddd3] px-3 py-2 text-sm"
+                className="rounded-xl border border-[#dce6e2] px-3 py-2 text-sm"
               />
               <input
                 type="time"
                 value={form.end_time}
                 onChange={(e) => setForm({ ...form, end_time: e.target.value })}
                 required
-                className="rounded-xl border border-[#d1ddd3] px-3 py-2 text-sm"
+                className="rounded-xl border border-[#dce6e2] px-3 py-2 text-sm"
               />
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -422,13 +422,13 @@ export default function Sessions() {
                 value={form.capacity}
                 onChange={(e) => setForm({ ...form, capacity: e.target.value })}
                 placeholder="Capacity"
-                className="rounded-xl border border-[#d1ddd3] px-3 py-2 text-sm"
+                className="rounded-xl border border-[#dce6e2] px-3 py-2 text-sm"
               />
               <input
                 value={form.location}
                 onChange={(e) => setForm({ ...form, location: e.target.value })}
                 placeholder="Location"
-                className="rounded-xl border border-[#d1ddd3] px-3 py-2 text-sm"
+                className="rounded-xl border border-[#dce6e2] px-3 py-2 text-sm"
               />
             </div>
             <textarea
@@ -436,7 +436,7 @@ export default function Sessions() {
               onChange={(e) => setForm({ ...form, description: e.target.value })}
               rows={2}
               placeholder="Description..."
-              className="w-full rounded-xl border border-[#d1ddd3] px-3 py-2 text-sm"
+              className="w-full rounded-xl border border-[#dce6e2] px-3 py-2 text-sm"
             />
             <div className="flex justify-end gap-2">
               <Button variant="secondary" type="button" onClick={() => setModalOpen(false)}>

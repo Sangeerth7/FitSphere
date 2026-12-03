@@ -114,7 +114,7 @@ export default function MemberProfile() {
       <Alert>{error}</Alert>
 
       {!form ? (
-        <div className="h-64 animate-pulse rounded-2xl bg-[#f0f5f1]" />
+        <div className="h-64 animate-pulse rounded-2xl bg-[#eff4f1]" />
       ) : !form.hasProfile ? (
         <Alert variant="warning">
           Your login exists but no member profile has been created yet. Ask the gym admin to set up your member record.
@@ -124,7 +124,7 @@ export default function MemberProfile() {
           {/* Personal details */}
           <Card>
             <CardBody>
-              <p className="mb-4 text-[11px] font-bold uppercase tracking-[0.16em] text-[#3a7c59]">
+              <p className="mb-4 text-[11px] font-bold uppercase tracking-[0.16em] text-[#2a9d8f]">
                 Personal details
               </p>
               <div className="grid gap-4 sm:grid-cols-2">
@@ -161,7 +161,7 @@ export default function MemberProfile() {
           {/* Body metrics */}
           <Card>
             <CardBody>
-              <p className="mb-4 text-[11px] font-bold uppercase tracking-[0.16em] text-[#3a7c59]">
+              <p className="mb-4 text-[11px] font-bold uppercase tracking-[0.16em] text-[#2a9d8f]">
                 Body metrics
               </p>
               <div className="grid gap-4 sm:grid-cols-2">
@@ -190,7 +190,7 @@ export default function MemberProfile() {
           {/* Fitness profile */}
           <Card>
             <CardBody>
-              <p className="mb-4 text-[11px] font-bold uppercase tracking-[0.16em] text-[#3a7c59]">
+              <p className="mb-4 text-[11px] font-bold uppercase tracking-[0.16em] text-[#2a9d8f]">
                 Fitness profile
               </p>
               <div className="grid gap-4 sm:grid-cols-2">

@@ -20,6 +20,94 @@ import '../trainer/trainer_members.dart';
 import '../trainer/trainer_profile.dart';
 import '../trainer/trainer_workouts.dart';
 
+class _DockItem {
+  const _DockItem({
+    required this.icon,
+    required this.activeIcon,
+    required this.label,
+  });
+
+  final IconData icon;
+  final IconData activeIcon;
+  final String label;
+}
+
+class _FloatingNavDock extends StatelessWidget {
+  const _FloatingNavDock({
+    required this.items,
+    required this.selectedIndex,
+    required this.onSelect,
+  });
+
+  final List<_DockItem> items;
+  final int selectedIndex;
+  final void Function(int index) onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        decoration: BoxDecoration(
+          color: AppColors.text,
+          borderRadius: BorderRadius.circular(28),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.text.withValues(alpha: 0.24),
+              blurRadius: 20,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceAround,
+          children: List.generate(items.length, (i) {
+            final item = items[i];
+            final active = i == selectedIndex;
+            return Expanded(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(22),
+                onTap: () => onSelect(i),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                  decoration: BoxDecoration(
+                    color: active ? AppColors.primary : Colors.transparent,
+                    borderRadius: BorderRadius.circular(22),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        active ? item.activeIcon : item.icon,
+                        size: 20,
+                        color: active ? Colors.white : Colors.white.withValues(alpha: 0.65),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        item.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                          color: active ? Colors.white : Colors.white.withValues(alpha: 0.7),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }),
+        ),
+      ),
+    );
+  }
+}
+
 class MemberShell extends StatefulWidget {
   const MemberShell({super.key, required this.session, required this.onLogout});
 
@@ -58,31 +146,14 @@ class _MemberShellState extends State<MemberShell> {
         ],
       ),
       body: IndexedStack(index: _tabIndex, children: pages),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: _FloatingNavDock(
         selectedIndex: _tabIndex,
-        onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
-        indicatorColor: AppColors.primaryLight,
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.dashboard_outlined),
-            selectedIcon: Icon(Icons.dashboard, color: AppColors.primaryDark),
-            label: 'Home',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.fitness_center_outlined),
-            selectedIcon: Icon(Icons.fitness_center, color: AppColors.primaryDark),
-            label: 'Workout',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.restaurant_menu_outlined),
-            selectedIcon: Icon(Icons.restaurant_menu, color: AppColors.primaryDark),
-            label: 'Diet',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person, color: AppColors.primaryDark),
-            label: 'Profile',
-          ),
+        onSelect: (idx) => setState(() => _tabIndex = idx),
+        items: const [
+          _DockItem(icon: Icons.dashboard_outlined, activeIcon: Icons.dashboard, label: 'Home'),
+          _DockItem(icon: Icons.fitness_center_outlined, activeIcon: Icons.fitness_center, label: 'Workout'),
+          _DockItem(icon: Icons.restaurant_menu_outlined, activeIcon: Icons.restaurant_menu, label: 'Diet'),
+          _DockItem(icon: Icons.person_outline, activeIcon: Icons.person, label: 'Profile'),
         ],
       ),
     );
@@ -125,9 +196,7 @@ class _TrainerShellState extends State<TrainerShell> {
             icon: const Icon(Icons.qr_code_scanner),
             onPressed: () {
               Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => const QrKioskScannerScreen(),
-                ),
+                MaterialPageRoute(builder: (_) => const QrKioskScannerScreen()),
               );
             },
           ),
@@ -153,36 +222,15 @@ class _TrainerShellState extends State<TrainerShell> {
         ],
       ),
       body: IndexedStack(index: _tabIndex, children: pages),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: _FloatingNavDock(
         selectedIndex: _tabIndex,
-        onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
-        indicatorColor: AppColors.primaryLight,
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.dashboard_outlined),
-            selectedIcon: Icon(Icons.dashboard, color: AppColors.primaryDark),
-            label: 'Home',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.groups_outlined),
-            selectedIcon: Icon(Icons.groups, color: AppColors.primaryDark),
-            label: 'Members',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.fitness_center_outlined),
-            selectedIcon: Icon(Icons.fitness_center, color: AppColors.primaryDark),
-            label: 'Workouts',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.restaurant_menu_outlined),
-            selectedIcon: Icon(Icons.restaurant_menu, color: AppColors.primaryDark),
-            label: 'Diets',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person, color: AppColors.primaryDark),
-            label: 'Profile',
-          ),
+        onSelect: (idx) => setState(() => _tabIndex = idx),
+        items: const [
+          _DockItem(icon: Icons.dashboard_outlined, activeIcon: Icons.dashboard, label: 'Home'),
+          _DockItem(icon: Icons.groups_outlined, activeIcon: Icons.groups, label: 'Members'),
+          _DockItem(icon: Icons.fitness_center_outlined, activeIcon: Icons.fitness_center, label: 'Workouts'),
+          _DockItem(icon: Icons.restaurant_menu_outlined, activeIcon: Icons.restaurant_menu, label: 'Diets'),
+          _DockItem(icon: Icons.person_outline, activeIcon: Icons.person, label: 'Profile'),
         ],
       ),
     );
@@ -225,9 +273,7 @@ class _AdminShellState extends State<AdminShell> {
             icon: const Icon(Icons.qr_code_scanner),
             onPressed: () {
               Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => const QrKioskScannerScreen(),
-                ),
+                MaterialPageRoute(builder: (_) => const QrKioskScannerScreen()),
               );
             },
           ),
@@ -239,36 +285,15 @@ class _AdminShellState extends State<AdminShell> {
         ],
       ),
       body: IndexedStack(index: _tabIndex, children: pages),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: _FloatingNavDock(
         selectedIndex: _tabIndex,
-        onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
-        indicatorColor: AppColors.primaryLight,
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.dashboard_outlined),
-            selectedIcon: Icon(Icons.dashboard, color: AppColors.primaryDark),
-            label: 'Home',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.groups_outlined),
-            selectedIcon: Icon(Icons.groups, color: AppColors.primaryDark),
-            label: 'Members',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.card_membership_outlined),
-            selectedIcon: Icon(Icons.card_membership, color: AppColors.primaryDark),
-            label: 'Enroll',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.payments_outlined),
-            selectedIcon: Icon(Icons.payments, color: AppColors.primaryDark),
-            label: 'Payments',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.tune_outlined),
-            selectedIcon: Icon(Icons.tune, color: AppColors.primaryDark),
-            label: 'More',
-          ),
+        onSelect: (idx) => setState(() => _tabIndex = idx),
+        items: const [
+          _DockItem(icon: Icons.dashboard_outlined, activeIcon: Icons.dashboard, label: 'Home'),
+          _DockItem(icon: Icons.groups_outlined, activeIcon: Icons.groups, label: 'Members'),
+          _DockItem(icon: Icons.card_membership_outlined, activeIcon: Icons.card_membership, label: 'Enroll'),
+          _DockItem(icon: Icons.payments_outlined, activeIcon: Icons.payments, label: 'Payments'),
+          _DockItem(icon: Icons.tune_outlined, activeIcon: Icons.tune, label: 'More'),
         ],
       ),
     );

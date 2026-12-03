@@ -47,7 +47,7 @@ export default function ResourcePage({ title, eyebrow, description, endpoint, co
 
       {actionWithRefresh}
 
-      <div className="overflow-hidden rounded-2xl border border-[#1e2a3a] bg-[#141c26]">
+      <div className="overflow-hidden rounded-3xl border border-[#e6ece8] bg-white/95 shadow-[0_10px_28px_-14px_rgba(22,38,35,0.10)]">
         <Table rows={rows} columns={columns} loading={loading} />
       </div>
     </div>

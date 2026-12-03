@@ -99,7 +99,7 @@ export default function TrainerDiets() {
         title="Diet plans"
         description="Generate a meal plan from the member’s goal, body metrics, and diet preference."
       />
-      <div className="rounded-2xl border border-[#e8ede9] bg-white p-5 shadow-sm">
+      <div className="rounded-3xl border border-[#e6ece8] bg-white p-5 shadow-sm">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <SelectField label="Member" className="sm:w-72" value={memberId} onChange={(event) => setMemberId(event.target.value)}>
             <option value="">Choose a member…</option>
@@ -124,25 +124,25 @@ export default function TrainerDiets() {
         onApplied={load}
       />
       <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
-        <div className="overflow-hidden rounded-2xl border border-[#e8ede9] bg-white shadow-sm">
+        <div className="overflow-hidden rounded-3xl border border-[#e6ece8] bg-white shadow-sm">
           <Table
             loading={loading}
             rows={plans}
             empty="No diet plans yet."
             columns={[
-              { key: "name", label: "Plan", render: (row) => <button className="text-left font-semibold text-[#1a2e1f]" onClick={() => setSelectedId(row.id)}>{row.name}</button> },
+              { key: "name", label: "Plan", render: (row) => <button className="text-left font-semibold text-[#162623]" onClick={() => setSelectedId(row.id)}>{row.name}</button> },
               { key: "member_name", label: "Member" },
               { key: "calories_target", label: "Calories", render: (row) => row.calories_target ? `${row.calories_target} kcal` : "—" },
             ]}
           />
         </div>
-        <div className="rounded-2xl border border-[#e8ede9] bg-white p-5 shadow-sm">
+        <div className="rounded-3xl border border-[#e6ece8] bg-white p-5 shadow-sm">
           {selected ? (
             <>
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h2 className="font-display text-lg font-bold text-[#1a2e1f]">{selected.name}</h2>
-                  <p className="mt-1 text-sm text-[#6b7f72]">{selected.member_name} · {formatDate(selected.created_at)}</p>
+                  <h2 className="font-display text-lg font-bold text-[#162623]">{selected.name}</h2>
+                  <p className="mt-1 text-sm text-[#5e716d]">{selected.member_name} · {formatDate(selected.created_at)}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   <Button variant="secondary" size="sm" onClick={() => saveAsTemplate(selected)}>
@@ -151,19 +151,19 @@ export default function TrainerDiets() {
                   <Badge variant="amber">{titleCase(selected.goal)}</Badge>
                 </div>
               </div>
-              {selected.description && <p className="mt-3 text-sm leading-6 text-[#4a5c4f]">{selected.description}</p>}
+              {selected.description && <p className="mt-3 text-sm leading-6 text-[#3f524e]">{selected.description}</p>}
               <ul className="mt-4 space-y-2">
                 {(selected.meals || []).map((meal) => (
-                  <li key={meal.id} className="rounded-xl border border-[#f0f5f1] bg-[#f7faf7] px-3 py-2.5">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#3a7c59]">{titleCase(meal.meal_type)}</p>
-                    <p className="text-sm font-semibold text-[#1a2e1f]">{meal.food}</p>
-                    <p className="text-xs text-[#6b7f72]">{meal.quantity}{meal.notes ? ` · ${meal.notes}` : ""}</p>
+                  <li key={meal.id} className="rounded-xl border border-[#eff4f1] bg-[#fbf9f6] px-3 py-2.5">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#2a9d8f]">{titleCase(meal.meal_type)}</p>
+                    <p className="text-sm font-semibold text-[#162623]">{meal.food}</p>
+                    <p className="text-xs text-[#5e716d]">{meal.quantity}{meal.notes ? ` · ${meal.notes}` : ""}</p>
                   </li>
                 ))}
               </ul>
             </>
           ) : (
-            <p className="text-sm text-[#8fa898]">Select a diet plan to see its meals.</p>
+            <p className="text-sm text-[#7a8b87]">Select a diet plan to see its meals.</p>
           )}
         </div>
       </div>

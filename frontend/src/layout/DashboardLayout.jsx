@@ -7,14 +7,14 @@ export default function DashboardLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[#f5f7f5]">
+    <div className="flex h-screen overflow-hidden bg-transparent">
       <div className="hidden shrink-0 lg:flex">
         <Sidebar />
       </div>
 
       {menuOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true">
-          <div className="absolute inset-0 bg-[#1a2e1f]/25 backdrop-blur-sm" onClick={() => setMenuOpen(false)} />
+          <div className="absolute inset-0 bg-[#162623]/30 backdrop-blur-sm" onClick={() => setMenuOpen(false)} />
           <div className="animate-slide-in relative flex h-full">
             <Sidebar onClose={() => setMenuOpen(false)} />
           </div>

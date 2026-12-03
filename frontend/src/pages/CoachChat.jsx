@@ -133,11 +133,11 @@ export default function CoachChat() {
       <Alert>{error}</Alert>
 
       {loading ? (
-        <div className="rounded-2xl border border-[#e8ede9] bg-white p-10 text-center text-sm text-[#6b7f72]">
+        <div className="rounded-3xl border border-[#e6ece8] bg-white p-10 text-center text-sm text-[#5e716d]">
           Loading coaching conversations...
         </div>
       ) : threads.length === 0 ? (
-        <div className="rounded-2xl border border-[#e8ede9] bg-white p-10">
+        <div className="rounded-3xl border border-[#e6ece8] bg-white p-10">
           <EmptyState
             icon={FiMessageSquare}
             title="No Coaching Thread Available"
@@ -146,7 +146,7 @@ export default function CoachChat() {
         </div>
       ) : (
         <div className="grid gap-4 lg:grid-cols-3">
-          <div className="rounded-2xl border border-[#e8ede9] bg-white p-3 space-y-2 shadow-sm">
+          <div className="rounded-3xl border border-[#e6ece8] bg-white p-3 space-y-2 shadow-sm">
             {threads.map((t) => {
               const active = selectedThread?.member_id === t.member_id;
               return (
@@ -155,7 +155,7 @@ export default function CoachChat() {
                   type="button"
                   onClick={() => setSelectedThread(t)}
                   className={`w-full rounded-xl p-3 text-left transition ${
-                    active ? "bg-[#e8f5ee] text-[#1a2e1f]" : "hover:bg-[#f5f7f5]"
+                    active ? "bg-[#e3f4f1] text-[#162623]" : "hover:bg-[#fbf7f2]"
                   }`}
                 >
                   <div className="flex items-center justify-between">
@@ -172,10 +172,10 @@ export default function CoachChat() {
             })}
           </div>
 
-          <div className="lg:col-span-2 rounded-2xl border border-[#e8ede9] bg-white flex flex-col h-[500px] shadow-sm">
-            <div className="border-b border-[#e8ede9] px-5 py-3 flex items-center justify-between">
+          <div className="lg:col-span-2 rounded-3xl border border-[#e6ece8] bg-white flex flex-col h-[500px] shadow-sm">
+            <div className="border-b border-[#e6ece8] px-5 py-3 flex items-center justify-between">
               <div>
-                <h4 className="font-extrabold text-sm text-[#1a2e1f]">
+                <h4 className="font-extrabold text-sm text-[#162623]">
                   {role === "member"
                     ? `Coach ${selectedThread?.trainer_name}`
                     : selectedThread?.member_name}
@@ -193,7 +193,7 @@ export default function CoachChat() {
 
             <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#f8faf9]">
               {messages.length === 0 ? (
-                <p className="text-center text-sm text-[#8fa898] pt-16">
+                <p className="text-center text-sm text-[#7a8b87] pt-16">
                   No messages yet. Say hello!
                 </p>
               ) : (
@@ -209,14 +209,14 @@ export default function CoachChat() {
                       <div
                         className={`max-w-[78%] rounded-2xl px-4 py-2.5 text-sm ${
                           mine
-                            ? "bg-[#3a7c59] text-white"
-                            : "bg-white border border-[#e2e8f0] text-[#1a2e1f]"
+                            ? "bg-[#2a9d8f] text-white"
+                            : "bg-white border border-[#e2e8f0] text-[#162623]"
                         }`}
                       >
                         <p>{m.body}</p>
                         <p
                           className={`mt-1 text-[10px] ${
-                            mine ? "text-white/75" : "text-[#8fa898]"
+                            mine ? "text-white/75" : "text-[#7a8b87]"
                           }`}
                         >
                           {m.sender_name} · {formatDate(m.created_at)}
@@ -231,13 +231,13 @@ export default function CoachChat() {
             {role !== "admin" && (
               <form
                 onSubmit={sendMessage}
-                className="border-t border-[#e8ede9] p-3 flex gap-2"
+                className="border-t border-[#e6ece8] p-3 flex gap-2"
               >
                 <input
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   placeholder="Write a message..."
-                  className="flex-1 rounded-xl border border-[#d1ddd3] px-3.5 py-2 text-sm outline-none focus:border-[#3a7c59]"
+                  className="flex-1 rounded-xl border border-[#dce6e2] px-3.5 py-2 text-sm outline-none focus:border-[#2a9d8f]"
                 />
                 <Button type="submit" disabled={sending || !draft.trim()}>
                   <FiSend size={14} /> Send

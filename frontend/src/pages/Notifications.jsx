@@ -208,8 +208,8 @@ export default function Notifications() {
           onClick={() => setTab("inbox")}
           className={`rounded-xl px-4 py-2 text-sm font-semibold transition ${
             tab === "inbox"
-              ? "bg-[#3a7c59] text-white"
-              : "border border-[#d1ddd3] bg-white text-[#4a5c4f] hover:bg-[#f5f7f5]"
+              ? "bg-[#2a9d8f] text-white"
+              : "border border-[#dce6e2] bg-white text-[#3f524e] hover:bg-[#fbf7f2]"
           }`}
         >
           Inbox {unreadCount > 0 ? `(${unreadCount})` : ""}
@@ -219,8 +219,8 @@ export default function Notifications() {
           onClick={() => setTab("announcements")}
           className={`rounded-xl px-4 py-2 text-sm font-semibold transition ${
             tab === "announcements"
-              ? "bg-[#3a7c59] text-white"
-              : "border border-[#d1ddd3] bg-white text-[#4a5c4f] hover:bg-[#f5f7f5]"
+              ? "bg-[#2a9d8f] text-white"
+              : "border border-[#dce6e2] bg-white text-[#3f524e] hover:bg-[#fbf7f2]"
           }`}
         >
           Announcements ({announcements.length})
@@ -228,12 +228,12 @@ export default function Notifications() {
       </div>
 
       {loading ? (
-        <div className="rounded-2xl border border-[#e8ede9] bg-white p-10 text-center text-sm text-[#6b7f72]">
+        <div className="rounded-3xl border border-[#e6ece8] bg-white p-10 text-center text-sm text-[#5e716d]">
           Loading notifications...
         </div>
       ) : tab === "inbox" ? (
         notifications.length === 0 ? (
-          <div className="rounded-2xl border border-[#e8ede9] bg-white p-10">
+          <div className="rounded-3xl border border-[#e6ece8] bg-white p-10">
             <EmptyState
               icon={FiBell}
               title="No Notifications Yet"
@@ -248,24 +248,24 @@ export default function Notifications() {
                 onClick={() => markRead(n)}
                 className={`flex items-start justify-between gap-4 rounded-2xl border p-4 shadow-sm transition cursor-pointer ${
                   n.is_read
-                    ? "border-[#e8ede9] bg-white"
+                    ? "border-[#e6ece8] bg-white"
                     : "border-[#bfe3ce] bg-[#f3faf6]"
                 }`}
               >
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     {!n.is_read && (
-                      <span className="h-2 w-2 rounded-full bg-[#3a7c59]" />
+                      <span className="h-2 w-2 rounded-full bg-[#2a9d8f]" />
                     )}
-                    <h4 className="text-sm font-bold text-[#1a2e1f]">{n.title}</h4>
+                    <h4 className="text-sm font-bold text-[#162623]">{n.title}</h4>
                     <Badge variant={categoryVariant(n.category)}>
                       {titleCase(n.category)}
                     </Badge>
-                    <span className="text-xs text-[#8fa898]">
+                    <span className="text-xs text-[#7a8b87]">
                       {formatDate(n.created_at)}
                     </span>
                   </div>
-                  <p className="text-sm text-[#4a5c4f]">{n.message}</p>
+                  <p className="text-sm text-[#3f524e]">{n.message}</p>
                 </div>
                 <div className="flex items-center gap-1">
                   {!n.is_read && (
@@ -276,7 +276,7 @@ export default function Notifications() {
                         markRead(n);
                       }}
                       title="Mark read"
-                      className="rounded-lg p-2 text-[#3a7c59] hover:bg-[#e8f5ee]"
+                      className="rounded-lg p-2 text-[#2a9d8f] hover:bg-[#e3f4f1]"
                     >
                       <FiCheck size={15} />
                     </button>
@@ -288,7 +288,7 @@ export default function Notifications() {
                       dismissNotification(n);
                     }}
                     title="Dismiss"
-                    className="rounded-lg p-2 text-[#8fa898] hover:bg-rose-50 hover:text-rose-500"
+                    className="rounded-lg p-2 text-[#7a8b87] hover:bg-rose-50 hover:text-rose-500"
                   >
                     <FiTrash2 size={15} />
                   </button>
@@ -298,7 +298,7 @@ export default function Notifications() {
           </div>
         )
       ) : announcements.length === 0 ? (
-        <div className="rounded-2xl border border-[#e8ede9] bg-white p-10">
+        <div className="rounded-3xl border border-[#e6ece8] bg-white p-10">
           <EmptyState
             icon={FiBell}
             title="No Announcements Yet"
@@ -310,24 +310,24 @@ export default function Notifications() {
           {announcements.map((a) => (
             <div
               key={a.id}
-              className="flex items-start justify-between gap-4 rounded-2xl border border-[#e8ede9] bg-white p-5 shadow-sm"
+              className="flex items-start justify-between gap-4 rounded-3xl border border-[#e6ece8] bg-white p-5 shadow-sm"
             >
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="amber">{titleCase(a.audience || "all")}</Badge>
-                  <span className="text-xs text-[#8fa898]">
+                  <span className="text-xs text-[#7a8b87]">
                     {formatDate(a.created_at)}
                   </span>
                 </div>
-                <h4 className="text-base font-extrabold text-[#1a2e1f]">{a.title}</h4>
-                <p className="text-sm text-[#4a5c4f]">{a.message}</p>
+                <h4 className="text-base font-extrabold text-[#162623]">{a.title}</h4>
+                <p className="text-sm text-[#3f524e]">{a.message}</p>
               </div>
               {isAdmin && (
                 <button
                   type="button"
                   onClick={() => deleteAnnouncement(a)}
                   title="Delete announcement"
-                  className="rounded-lg p-2 text-[#8fa898] hover:bg-rose-50 hover:text-rose-500"
+                  className="rounded-lg p-2 text-[#7a8b87] hover:bg-rose-50 hover:text-rose-500"
                 >
                   <FiTrash2 size={15} />
                 </button>
@@ -345,25 +345,25 @@ export default function Notifications() {
         >
           <form onSubmit={publishAnnouncement} className="space-y-4">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-[#4a5c4f]">
+              <label className="mb-1 block text-xs font-semibold text-[#3f524e]">
                 Title
               </label>
               <input
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 required
-                className="w-full rounded-xl border border-[#d1ddd3] bg-[#f8faf9] px-3 py-2 text-sm outline-none focus:border-[#3a7c59]"
+                className="w-full rounded-xl border border-[#dce6e2] bg-[#f8faf9] px-3 py-2 text-sm outline-none focus:border-[#2a9d8f]"
                 placeholder="e.g. Sunday Yoga & Mobility Workshop"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-[#4a5c4f]">
+              <label className="mb-1 block text-xs font-semibold text-[#3f524e]">
                 Audience
               </label>
               <select
                 value={audience}
                 onChange={(e) => setAudience(e.target.value)}
-                className="w-full rounded-xl border border-[#d1ddd3] bg-[#f8faf9] px-3 py-2 text-sm outline-none focus:border-[#3a7c59]"
+                className="w-full rounded-xl border border-[#dce6e2] bg-[#f8faf9] px-3 py-2 text-sm outline-none focus:border-[#2a9d8f]"
               >
                 <option value="all">Everyone (Members & Trainers)</option>
                 <option value="members">Members Only</option>
@@ -371,7 +371,7 @@ export default function Notifications() {
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-[#4a5c4f]">
+              <label className="mb-1 block text-xs font-semibold text-[#3f524e]">
                 Message
               </label>
               <textarea
@@ -379,7 +379,7 @@ export default function Notifications() {
                 onChange={(e) => setBody(e.target.value)}
                 rows={4}
                 required
-                className="w-full rounded-xl border border-[#d1ddd3] bg-[#f8faf9] px-3 py-2 text-sm outline-none focus:border-[#3a7c59]"
+                className="w-full rounded-xl border border-[#dce6e2] bg-[#f8faf9] px-3 py-2 text-sm outline-none focus:border-[#2a9d8f]"
                 placeholder="Write the announcement details..."
               />
             </div>

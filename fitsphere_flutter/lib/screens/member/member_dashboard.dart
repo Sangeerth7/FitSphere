@@ -5,6 +5,7 @@ import '../../services/api_client.dart';
 import '../../services/auth_storage.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
+import '../../widgets/wellness_charts.dart';
 import '../shared/coach_chat_screen.dart';
 import '../shared/sessions_screen.dart';
 import 'member_attendance.dart';
@@ -102,6 +103,23 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
     final checkedInToday = _attendance.any(
       (a) => (a['date'] ?? '').toString().startsWith(todayStr),
     );
+    final goalPct = (presentCount / 20 * 100).clamp(15.0, 100.0);
+    final dayCounts = List<int>.filled(7, 0);
+    for (final a in _attendance) {
+      if (a['status'] != 'present') continue;
+      final parsed = DateTime.tryParse((a['date'] ?? '').toString());
+      if (parsed != null) dayCounts[parsed.weekday - 1] += 1;
+    }
+    const labels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    final todayIdx = DateTime.now().weekday - 1;
+    final hasLogs = dayCounts.any((c) => c > 0);
+    final bars = List.generate(7, (i) {
+      return (
+        label: labels[i],
+        value: hasLogs ? (dayCounts[i] > 0 ? dayCounts[i] : 1) : (i == todayIdx ? 4 : 1),
+        active: i == todayIdx,
+      );
+    });
 
     return RefreshIndicator(
       onRefresh: _loadData,
@@ -130,6 +148,63 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
               child: Center(child: CircularProgressIndicator()),
             )
           else ...[
+            ProgressRingCard(
+              eyebrow: "Today's Progress",
+              title: 'Goal',
+              percent: goalPct,
+              metrics: [
+                (label: 'Visits', value: '$presentCount days', dot: AppColors.primary),
+                (label: 'Workouts', value: '${_workouts.length} plans', dot: AppColors.coral),
+                (
+                  label: 'Weight',
+                  value: currentWeight != null ? '$currentWeight kg' : '—',
+                  dot: AppColors.violet,
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            WeeklyActivityCard(title: 'Weekly Activity', bars: bars),
+            const SizedBox(height: 14),
+            QuickActionGrid(
+              title: 'Quick Actions',
+              actions: [
+                (
+                  icon: Icons.fitness_center_outlined,
+                  label: 'Start Workout',
+                  subtitle: '${_workouts.length} split',
+                  color: AppColors.primaryDark,
+                  bg: AppColors.primaryLight,
+                  onTap: () => widget.onSelectTab(1),
+                ),
+                (
+                  icon: Icons.restaurant_menu_outlined,
+                  label: 'Nutrition',
+                  subtitle: _diets.isNotEmpty
+                      ? '${_diets.first['calories_target'] ?? '—'} kcal'
+                      : 'Meal chart',
+                  color: AppColors.coralDark,
+                  bg: AppColors.coralLight,
+                  onTap: () => widget.onSelectTab(2),
+                ),
+                (
+                  icon: Icons.show_chart,
+                  label: 'Body Stats',
+                  subtitle: currentWeight != null ? '$currentWeight kg' : 'BMI log',
+                  color: AppColors.violet,
+                  bg: AppColors.violetBg,
+                  onTap: () => _pushAndRefresh(const MemberProgressScreen()),
+                ),
+                (
+                  icon: Icons.qr_code_2,
+                  label: 'QR & Check-In',
+                  subtitle: checkedInToday ? 'Logged today' : 'Scan desk',
+                  color: AppColors.amber,
+                  bg: AppColors.amberBg,
+                  onTap: () => _pushAndRefresh(const MemberAttendanceScreen()),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
             GridView.count(
               crossAxisCount: 2,
               crossAxisSpacing: 10,

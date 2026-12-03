@@ -5,6 +5,7 @@ import '../../services/api_client.dart';
 import '../../services/auth_storage.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
+import '../../widgets/wellness_charts.dart';
 import '../shared/notifications_screen.dart';
 import '../shared/qr_kiosk_scanner.dart';
 import '../shared/sessions_screen.dart';
@@ -115,6 +116,59 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               child: Center(child: CircularProgressIndicator()),
             )
           else ...[
+            ProgressRingCard(
+              eyebrow: 'Gym Pulse',
+              title: 'Active',
+              percent: _members.isNotEmpty
+                  ? (activeEnrollments / _members.length * 100).clamp(20.0, 100.0)
+                  : 78.0,
+              metrics: [
+                (label: 'Revenue', value: formatCurrency(totalRevenue), dot: AppColors.primary),
+                (label: 'Active Plans', value: '$activeEnrollments', dot: AppColors.coral),
+                (label: 'Trainers', value: '${_trainers.length}', dot: AppColors.violet),
+              ],
+            ),
+            const SizedBox(height: 14),
+            QuickActionGrid(
+              title: 'Quick Actions',
+              actions: [
+                (
+                  icon: Icons.qr_code_scanner,
+                  label: 'QR Kiosk',
+                  subtitle: 'Entrance scan',
+                  color: AppColors.primaryDark,
+                  bg: AppColors.primaryLight,
+                  onTap: () => _pushScreen(const QrKioskScannerScreen()),
+                ),
+                (
+                  icon: Icons.event_available_outlined,
+                  label: 'Classes',
+                  subtitle: 'Group schedule',
+                  color: AppColors.sky,
+                  bg: AppColors.skyBg,
+                  onTap: () => _pushScreen(const SessionsScreen(role: 'admin')),
+                ),
+                (
+                  icon: Icons.analytics_outlined,
+                  label: 'Reports CSV',
+                  subtitle: 'Revenue & logs',
+                  color: AppColors.violet,
+                  bg: AppColors.violetBg,
+                  onTap: () => _pushScreen(const AdminReportsScreen()),
+                ),
+                (
+                  icon: Icons.campaign_outlined,
+                  label: 'Notices',
+                  subtitle: 'Expiry alerts',
+                  color: AppColors.coralDark,
+                  bg: AppColors.coralLight,
+                  onTap: () => _pushScreen(
+                    const NotificationsScreen(isAdmin: true, initialTab: 1),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
             GridView.count(
               crossAxisCount: 2,
               crossAxisSpacing: 10,

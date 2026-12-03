@@ -162,29 +162,29 @@ class _MemberDietScreenState extends State<MemberDietScreen> {
                         if (activePlan['calories_target'] != null)
                           Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
+                              horizontal: 14,
                               vertical: 8,
                             ),
                             decoration: BoxDecoration(
-                              color: AppColors.amberBg,
-                              borderRadius: BorderRadius.circular(12),
+                              color: AppColors.coralLight,
+                              borderRadius: BorderRadius.circular(16),
                             ),
                             child: Column(
                               children: [
                                 Text(
                                   '${activePlan['calories_target']}',
                                   style: const TextStyle(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.amber,
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w900,
+                                    color: AppColors.coralDark,
                                   ),
                                 ),
                                 const Text(
                                   'kcal / day',
                                   style: TextStyle(
                                     fontSize: 10.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.textSub,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.coralDark,
                                   ),
                                 ),
                               ],
@@ -192,6 +192,68 @@ class _MemberDietScreenState extends State<MemberDietScreen> {
                           ),
                       ],
                     ),
+                    if (activePlan['calories_target'] != null) ...[
+                      const SizedBox(height: 14),
+                      Builder(
+                        builder: (_) {
+                          final kcal = (num.tryParse('${activePlan['calories_target']}') ?? 2000).toDouble();
+                          final carbs = (kcal * 0.45 / 4).round();
+                          final protein = (kcal * 0.30 / 4).round();
+                          final fats = (kcal * 0.25 / 9).round();
+                          return Row(
+                            children: [
+                              Expanded(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.primaryLight,
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      const Text('Carbs', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                                      Text('${carbs}g', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, color: AppColors.primaryDark)),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.coralLight,
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      const Text('Protein', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                                      Text('${protein}g', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, color: AppColors.coralDark)),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.amberBg,
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      const Text('Fats', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                                      Text('${fats}g', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, color: AppColors.amber)),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    ],
                     if ((activePlan['description'] ?? '').toString().isNotEmpty) ...[
                       const SizedBox(height: 10),
                       Text(

@@ -1,13 +1,12 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Space+Grotesk:wght@500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
 @import "tailwindcss";
 
-/* ── Design Tokens ─────────────────────────────────── */
+/* ── FitSphere Design System (Mint Teal + Warm Coral Wellness) ── */
 @theme {
   --font-sans: "DM Sans", sans-serif;
-  --font-display: "Space Grotesk", sans-serif;
+  --font-display: "Plus Jakarta Sans", sans-serif;
 }
 
-/* ── Base Reset ────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; }
 html { height: 100%; }
 
@@ -15,8 +14,12 @@ body {
   margin: 0;
   min-width: 320px;
   min-height: 100%;
-  background-color: #f5f7f5;
-  color: #1a2e1f;
+  background-color: #fbf7f2;
+  background-image:
+    radial-gradient(circle at 8% 4%, rgba(42, 157, 143, 0.12), transparent 36%),
+    radial-gradient(circle at 92% 6%, rgba(242, 132, 102, 0.14), transparent 38%);
+  background-attachment: fixed;
+  color: #162623;
   font-family: "DM Sans", sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -25,24 +28,22 @@ body {
 button, input, select, textarea { font: inherit; }
 
 /* ── Scrollbar ─────────────────────────────────────── */
-::-webkit-scrollbar { width: 5px; height: 5px; }
-::-webkit-scrollbar-track { background: #f5f7f5; }
-::-webkit-scrollbar-thumb { background: #d1ddd3; border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: #b8c9bb; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: #f6f2ec; }
+::-webkit-scrollbar-thumb { background: #cfe0dc; border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: #2a9d8f88; }
 
-/* ── Selection ─────────────────────────────────────── */
-::selection { background: #3a7c5920; color: #3a7c59; }
-
-/* ── Focus ─────────────────────────────────────────── */
-:focus-visible { outline: 2px solid #3a7c59; outline-offset: 2px; }
+/* ── Selection & Focus ─────────────────────────────── */
+::selection { background: #2a9d8f28; color: #1d6e64; }
+:focus-visible { outline: 2px solid #2a9d8f; outline-offset: 2px; }
 
 /* ── Animations ────────────────────────────────────── */
 @keyframes fadeIn {
-  from { opacity: 0; transform: translateY(5px); }
+  from { opacity: 0; transform: translateY(6px); }
   to   { opacity: 1; transform: translateY(0); }
 }
 @keyframes slideInLeft {
-  from { opacity: 0; transform: translateX(-12px); }
+  from { opacity: 0; transform: translateX(-14px); }
   to   { opacity: 1; transform: translateX(0); }
 }
 @keyframes scaleIn {
@@ -50,11 +51,10 @@ button, input, select, textarea { font: inherit; }
   to   { opacity: 1; transform: scale(1); }
 }
 
-.animate-fade-in  { animation: fadeIn 0.22s ease both; }
+.animate-fade-in  { animation: fadeIn 0.24s ease both; }
 .animate-slide-in { animation: slideInLeft 0.22s ease both; }
-.animate-scale-in { animation: scaleIn 0.18s ease both; }
+.animate-scale-in { animation: scaleIn 0.2s ease both; }
 
-/* ── Reduced motion ─────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

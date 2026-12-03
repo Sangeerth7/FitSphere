@@ -5,6 +5,7 @@ import '../../services/api_client.dart';
 import '../../services/auth_storage.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
+import '../../widgets/wellness_charts.dart';
 import '../shared/coach_chat_screen.dart';
 import '../shared/qr_kiosk_scanner.dart';
 import '../shared/sessions_screen.dart';
@@ -101,6 +102,67 @@ class _TrainerDashboardScreenState extends State<TrainerDashboardScreen> {
               child: Center(child: CircularProgressIndicator()),
             )
           else ...[
+            ProgressRingCard(
+              eyebrow: 'Coaching Overview',
+              title: 'Coverage',
+              percent: _members.isNotEmpty
+                  ? (_workouts.length / _members.length * 100).clamp(20.0, 100.0)
+                  : 75.0,
+              metrics: [
+                (label: 'Members', value: '${_members.length}', dot: AppColors.primary),
+                (label: 'Workouts', value: '${_workouts.length}', dot: AppColors.coral),
+                (label: 'Diets', value: '${_diets.length}', dot: AppColors.violet),
+              ],
+            ),
+            const SizedBox(height: 14),
+            QuickActionGrid(
+              title: 'Quick Actions',
+              actions: [
+                (
+                  icon: Icons.fitness_center_outlined,
+                  label: 'Workouts',
+                  subtitle: 'Splits & templates',
+                  color: AppColors.primaryDark,
+                  bg: AppColors.primaryLight,
+                  onTap: () => widget.onSelectTab(2),
+                ),
+                (
+                  icon: Icons.restaurant_menu_outlined,
+                  label: 'Diet Plans',
+                  subtitle: 'Macros & charts',
+                  color: AppColors.coralDark,
+                  bg: AppColors.coralLight,
+                  onTap: () => widget.onSelectTab(3),
+                ),
+                (
+                  icon: Icons.forum_outlined,
+                  label: 'Coach Chat',
+                  subtitle: 'Client inbox',
+                  color: AppColors.violet,
+                  bg: AppColors.violetBg,
+                  onTap: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const CoachChatScreen(isTrainer: true)),
+                    );
+                    if (mounted) _loadData();
+                  },
+                ),
+                (
+                  icon: Icons.event_available_outlined,
+                  label: 'Classes',
+                  subtitle: 'PT & batches',
+                  color: AppColors.amber,
+                  bg: AppColors.amberBg,
+                  onTap: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const SessionsScreen(role: 'trainer')),
+                    );
+                    if (mounted) _loadData();
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
             GridView.count(
               crossAxisCount: 2,
               crossAxisSpacing: 10,

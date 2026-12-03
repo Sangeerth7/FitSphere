@@ -40,7 +40,7 @@ class _WorkoutSplitScheduleState extends State<WorkoutSplitSchedule> {
       children: [
         if (groups.length > 1) ...[
           SizedBox(
-            height: 40,
+            height: 64,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: groups.length,
@@ -48,24 +48,52 @@ class _WorkoutSplitScheduleState extends State<WorkoutSplitSchedule> {
               itemBuilder: (context, index) {
                 final g = groups[index];
                 final selected = index == safeIndex;
-                return ChoiceChip(
-                  label: Text(
-                    g.shortLabel,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: selected ? Colors.white : AppColors.textSub,
+                return InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: () => setState(() => _selectedIndex = index),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    constraints: const BoxConstraints(minWidth: 76),
+                    padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+                    decoration: BoxDecoration(
+                      color: selected ? AppColors.primary : AppColors.surface,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: selected ? AppColors.primary : AppColors.borderLight,
+                      ),
+                      boxShadow: selected
+                          ? [
+                              BoxShadow(
+                                color: AppColors.primary.withValues(alpha: 0.25),
+                                blurRadius: 10,
+                                offset: const Offset(0, 4),
+                              ),
+                            ]
+                          : null,
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          'D${g.dayNumber > 0 ? g.dayNumber : index + 1}',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w900,
+                            color: selected ? Colors.white : AppColors.text,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          g.shortLabel,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: selected ? Colors.white.withValues(alpha: 0.9) : AppColors.textMuted,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  selected: selected,
-                  onSelected: (_) => setState(() => _selectedIndex = index),
-                  selectedColor: AppColors.primary,
-                  backgroundColor: AppColors.surface,
-                  side: BorderSide(
-                    color: selected ? AppColors.primary : AppColors.border,
-                  ),
-                  showCheckmark: false,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 );
               },
             ),

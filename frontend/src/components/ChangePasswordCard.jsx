@@ -81,10 +81,10 @@ export default function ChangePasswordCard() {
   return (
     <Card>
       <CardBody>
-        <p className="mb-3 text-[11px] font-bold uppercase tracking-[0.16em] text-[#3a7c59]">
+        <p className="mb-3 text-[11px] font-bold uppercase tracking-[0.16em] text-[#2a9d8f]">
           Account Security
         </p>
-        <h3 className="mb-4 font-display text-lg font-bold text-[#1a2e1f]">
+        <h3 className="mb-4 font-display text-lg font-bold text-[#162623]">
           Change password
         </h3>
         <ChangePasswordForm />

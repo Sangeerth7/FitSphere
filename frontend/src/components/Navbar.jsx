@@ -74,31 +74,31 @@ export default function Navbar({ onMenu }) {
 
   return (
     <>
-    <header className="flex h-16 shrink-0 items-center justify-between border-b border-[#e8ede9] bg-white px-4 sm:px-6">
+    <header className="flex h-16 shrink-0 items-center justify-between border-b border-[#e6ece8] bg-white/80 px-4 backdrop-blur-md sm:px-6">
       <div className="flex items-center gap-3">
         <button
-          className="rounded-lg p-2 text-[#6b7f72] transition hover:bg-[#f5f7f5] hover:text-[#1a2e1f] lg:hidden"
+          className="rounded-xl p-2 text-[#4c5e5a] transition hover:bg-[#f2efe9] hover:text-[#162623] lg:hidden"
           onClick={onMenu}
           aria-label="Open navigation"
         >
           <FiMenu size={20} />
         </button>
         <div className="hidden items-center gap-2 text-sm sm:flex">
-          <span className="text-[#8fa898]">FitSphere</span>
-          <span className="text-[#d1ddd3]">/</span>
-          <span className="font-semibold text-[#1a2e1f]">{pageLabel(location.pathname)}</span>
+          <span className="text-[#7a8b87]">FitSphere</span>
+          <span className="text-[#cfe0dc]">/</span>
+          <span className="font-display font-bold text-[#162623]">{pageLabel(location.pathname)}</span>
         </div>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2.5">
         <Link
           to={notificationsPath}
           title="Notifications"
-          className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#d1ddd3] bg-white text-[#4a5c4f] transition hover:bg-[#f5f7f5]"
+          className="relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#dce6e2] bg-white text-[#4c5e5a] transition hover:bg-[#f2f7f5]"
         >
           <FiBell size={15} />
           {unreadCount > 0 && (
-            <span className="absolute -right-1.5 -top-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">
+            <span className="absolute -right-1 -top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#f28466] px-1 text-[10px] font-bold text-white shadow-sm">
               {unreadCount > 9 ? "9+" : unreadCount}
             </span>
           )}
@@ -107,16 +107,16 @@ export default function Navbar({ onMenu }) {
           type="button"
           onClick={() => setPwOpen(true)}
           title="Change password"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#d1ddd3] bg-white px-2.5 py-1 text-xs font-semibold text-[#4a5c4f] transition hover:bg-[#f5f7f5]"
+          className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#dce6e2] bg-white px-3 text-xs font-semibold text-[#4c5e5a] transition hover:bg-[#f2f7f5]"
         >
           <FiKey size={13} /> <span className="hidden sm:inline">Password</span>
         </button>
-        <span className="hidden rounded-full border border-[#d1ddd3] bg-[#f5f7f5] px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[#3a7c59] sm:inline-flex">
+        <span className="hidden rounded-full border border-[#bde2dc] bg-[#e3f4f1] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#1d6e64] sm:inline-flex">
           {role || "guest"}
         </span>
         <div className="flex items-center gap-2">
-          <p className="hidden text-[13px] font-semibold text-[#1a2e1f] sm:block">{username}</p>
-          <div className="grid h-8 w-8 place-items-center rounded-full bg-[#e8f5ee] text-[13px] font-bold text-[#3a7c59]">
+          <p className="hidden text-[13px] font-bold text-[#162623] sm:block">{username}</p>
+          <div className="grid h-9 w-9 place-items-center rounded-full bg-gradient-to-br from-[#2a9d8f] to-[#f28466] text-[13px] font-bold text-white">
             {username.slice(0, 1).toUpperCase()}
           </div>
         </div>
