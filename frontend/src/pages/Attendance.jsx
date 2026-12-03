@@ -126,14 +126,14 @@ export default function Attendance() {
   };
 
   const columns = [
-    { key: "id",       label: "#",        render: (row) => <span className="text-[#4d6075] text-xs">#{row.id}</span> },
-    { key: "member",   label: "Member",   render: (row) => <span className="font-medium text-[#c8d6e5]">{memberName(row.member)}</span> },
+    { key: "id",       label: "#",        render: (row) => <span className="text-[#7a8b87] text-xs">#{row.id}</span> },
+    { key: "member",   label: "Member",   render: (row) => <span className="font-semibold text-[#162623]">{memberName(row.member)}</span> },
     { key: "date",     label: "Date" },
     {
       key: "check_in",
       label: "Check in",
       render: (row) => (
-        <span className="rounded-md bg-[#0f3a37] px-2 py-0.5 text-[12px] font-medium text-[#14b8a6]">
+        <span className="rounded-full bg-[#e3f4f1] px-2.5 py-0.5 text-[12px] font-semibold text-[#1d6e64]">
           {row.check_in || "—"}
         </span>
       ),
@@ -143,11 +143,11 @@ export default function Attendance() {
       label: "Check out",
       render: (row) =>
         row.check_out ? (
-          <span className="rounded-md bg-[#1e2a3a] px-2 py-0.5 text-[12px] font-medium text-[#8fa3b8]">
+          <span className="rounded-full bg-[#f2efe9] px-2.5 py-0.5 text-[12px] font-semibold text-[#4c5e5a]">
             {row.check_out}
           </span>
         ) : (
-          <span className="text-xs text-[#2d4057]">Still in</span>
+          <span className="text-xs font-medium text-[#f28466]">Still in</span>
         ),
     },
     { key: "status", label: "Status", render: (row) => <Badge variant={statusVariant(row.status)}>{row.status}</Badge> },
@@ -156,13 +156,13 @@ export default function Attendance() {
       label: "Actions",
       render: (row) => (
         <div className="flex gap-1">
-          <button onClick={() => setSelected(row)} title="View record" className="rounded-lg p-2 text-[#4d6075] hover:bg-[#1e2a3a] hover:text-[#f0f4f8] transition">
+          <button onClick={() => setSelected(row)} title="View record" className="rounded-lg p-2 text-[#7a8b87] hover:bg-[#f2efe9] hover:text-[#162623] transition">
             <FiEye size={14} />
           </button>
-          <button onClick={() => openEdit(row)} title="Edit attendance" className="rounded-lg p-2 text-[#4d6075] hover:bg-[#0f3a37] hover:text-[#14b8a6] transition">
+          <button onClick={() => openEdit(row)} title="Edit attendance" className="rounded-lg p-2 text-[#7a8b87] hover:bg-[#e3f4f1] hover:text-[#1d6e64] transition">
             <FiEdit2 size={14} />
           </button>
-          <button onClick={() => remove(row)} title="Delete attendance" className="rounded-lg p-2 text-[#4d6075] hover:bg-red-950/50 hover:text-red-400 transition">
+          <button onClick={() => remove(row)} title="Delete attendance" className="rounded-lg p-2 text-[#7a8b87] hover:bg-rose-50 hover:text-rose-600 transition">
             <FiTrash2 size={14} />
           </button>
         </div>
@@ -193,7 +193,7 @@ export default function Attendance() {
 
       <QrScannerPanel onScanned={() => load()} />
 
-      <div className="overflow-hidden rounded-2xl border border-[#1e2a3a] bg-[#141c26]">
+      <div className="overflow-hidden rounded-3xl border border-[#e6ece8] bg-white/95 shadow-[0_10px_28px_-14px_rgba(22,38,35,0.10)]">
         {loading ? <div className="px-5"><Loading label="Loading attendance…" /></div> : (
           <Table rows={records} columns={columns} empty="No attendance records found" />
         )}
@@ -229,12 +229,12 @@ export default function Attendance() {
               <option value="absent">Absent</option>
             </SelectField>
 
-            <div className="flex items-start gap-2 rounded-xl border border-[#1e2a3a] bg-[#0b0f14] px-3 py-2.5 text-xs text-[#4d6075]">
-              <FiCalendar size={13} className="mt-0.5 shrink-0 text-[#2d4057]" />
+            <div className="flex items-start gap-2 rounded-2xl border border-[#dce6e2] bg-[#fbf7f2] px-3 py-2.5 text-xs text-[#4c5e5a]">
+              <FiCalendar size={13} className="mt-0.5 shrink-0 text-[#2a9d8f]" />
               The API assigns today&apos;s date and prevents duplicate attendance for the same member on the same day.
             </div>
 
-            <div className="flex justify-end gap-3 border-t border-[#1e2a3a] pt-4">
+            <div className="flex justify-end gap-3 border-t border-[#eff4f1] pt-4">
               <Button type="button" variant="secondary" onClick={() => setFormOpen(false)}>Cancel</Button>
               <Button type="submit" loading={saving}>
                 <FiSave size={14} /> {saving ? "Saving…" : "Save attendance"}
@@ -252,7 +252,7 @@ export default function Attendance() {
           onClose={() => setSelected(null)}
           size="sm"
         >
-          <dl className="divide-y divide-[#1e2a3a] text-sm">
+          <dl className="divide-y divide-[#eff4f1] text-sm">
             {[
               ["Member",    memberName(selected.member)],
               ["Date",      selected.date],
@@ -260,16 +260,16 @@ export default function Attendance() {
               ["Check out", selected.check_out || "Still checked in"],
             ].map(([label, value]) => (
               <div key={label} className="flex justify-between gap-4 py-3">
-                <dt className="text-[#4d6075]">{label}</dt>
-                <dd className="text-right font-medium text-[#c8d6e5]">{value || "—"}</dd>
+                <dt className="text-[#7a8b87]">{label}</dt>
+                <dd className="text-right font-semibold text-[#162623]">{value || "—"}</dd>
               </div>
             ))}
             <div className="flex justify-between gap-4 py-3">
-              <dt className="text-[#4d6075]">Status</dt>
+              <dt className="text-[#7a8b87]">Status</dt>
               <dd><Badge variant={statusVariant(selected.status)}>{selected.status}</Badge></dd>
             </div>
           </dl>
-          <div className="mt-4 flex justify-end border-t border-[#1e2a3a] pt-4">
+          <div className="mt-4 flex justify-end border-t border-[#eff4f1] pt-4">
             <Button size="sm" onClick={() => setSelected(null)}>Close</Button>
           </div>
         </Modal>

@@ -18,49 +18,44 @@ const messageFrom = (err, fallback) =>
 
 function PlanCard({ plan, onView, onEdit, onDelete }) {
   return (
-    <div className="group relative flex flex-col overflow-hidden rounded-2xl border border-[#1e2a3a] bg-[#141c26] p-5 transition hover:border-[#253347] hover:bg-[#1a2233]">
-      {/* Status badge */}
+    <div className="group relative flex flex-col overflow-hidden rounded-3xl border border-[#e6ece8] bg-white/95 p-6 shadow-[0_10px_28px_-14px_rgba(22,38,35,0.10)] transition hover:-translate-y-0.5 hover:border-[#bde2dc]">
       <div className="flex items-start justify-between">
         <Badge variant={plan.active ? "teal" : "slate"}>
           {plan.active ? "Active" : "Inactive"}
         </Badge>
-        <div className="flex gap-1 opacity-0 transition group-hover:opacity-100">
-          <button onClick={() => onView(plan)} className="rounded-lg p-1.5 text-[#4d6075] hover:bg-[#1e2a3a] hover:text-[#f0f4f8]" title="View plan">
-            <FiEye size={13} />
+        <div className="flex gap-1">
+          <button onClick={() => onView(plan)} className="rounded-xl p-1.5 text-[#7a8b87] hover:bg-[#f2efe9] hover:text-[#162623]" title="View plan">
+            <FiEye size={14} />
           </button>
-          <button onClick={() => onEdit(plan)} className="rounded-lg p-1.5 text-[#4d6075] hover:bg-[#0f3a37] hover:text-[#14b8a6]" title="Edit plan">
-            <FiEdit2 size={13} />
+          <button onClick={() => onEdit(plan)} className="rounded-xl p-1.5 text-[#7a8b87] hover:bg-[#e3f4f1] hover:text-[#1d6e64]" title="Edit plan">
+            <FiEdit2 size={14} />
           </button>
-          <button onClick={() => onDelete(plan)} className="rounded-lg p-1.5 text-[#4d6075] hover:bg-red-950/50 hover:text-red-400" title="Delete plan">
-            <FiTrash2 size={13} />
+          <button onClick={() => onDelete(plan)} className="rounded-xl p-1.5 text-[#7a8b87] hover:bg-rose-50 hover:text-rose-600" title="Delete plan">
+            <FiTrash2 size={14} />
           </button>
         </div>
       </div>
 
-      {/* Plan name */}
-      <h3 className="mt-4 font-display text-lg font-bold text-[#f0f4f8]">{plan.name}</h3>
+      <h3 className="mt-4 font-display text-lg font-extrabold text-[#162623]">{plan.name}</h3>
 
-      {/* Price */}
       <div className="mt-2 flex items-baseline gap-1">
-        <span className="font-display text-2xl font-bold text-[#14b8a6]">
+        <span className="font-display text-2xl font-extrabold text-[#2a9d8f]">
           ₹{Number(plan.price).toLocaleString()}
         </span>
-        <span className="text-xs text-[#4d6075]">
+        <span className="text-xs font-medium text-[#7a8b87]">
           / {plan.duration_months} {plan.duration_months === 1 ? "month" : "months"}
         </span>
       </div>
 
-      {/* Description */}
       {plan.description && (
-        <p className="mt-3 text-[13px] leading-5 text-[#4d6075] line-clamp-3">
+        <p className="mt-3 text-[13px] leading-5 text-[#5e716d] line-clamp-3">
           {plan.description}
         </p>
       )}
 
-      {/* Footer */}
-      <div className="mt-4 border-t border-[#1e2a3a] pt-4 flex items-center justify-between text-xs text-[#4d6075]">
+      <div className="mt-4 flex items-center justify-between border-t border-[#eff4f1] pt-4 text-xs text-[#7a8b87]">
         <span>Duration</span>
-        <span className="font-semibold text-[#8fa3b8]">
+        <span className="font-bold text-[#162623]">
           {plan.duration_months} {plan.duration_months === 1 ? "month" : "months"}
         </span>
       </div>
@@ -180,16 +175,16 @@ export default function Plans() {
       <Alert variant="success">{success}</Alert>
 
       {loading ? (
-        <div className="rounded-2xl border border-[#1e2a3a] bg-[#141c26] px-5">
+        <div className="rounded-3xl border border-[#e6ece8] bg-white/95 px-5">
           <Loading label="Loading membership plans…" />
         </div>
       ) : plans.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-[#1e2a3a] bg-[#141c26] py-16 text-center">
-          <div className="mb-4 grid h-14 w-14 place-items-center rounded-2xl border border-[#1e2a3a] bg-[#0d1520] text-[#4d6075]">
+        <div className="flex flex-col items-center justify-center rounded-3xl border border-[#e6ece8] bg-white/95 py-16 text-center">
+          <div className="mb-4 grid h-14 w-14 place-items-center rounded-2xl border border-[#e6ece8] bg-[#fbf7f2] text-[#7a8b87]">
             <FiBarChart2 size={24} />
           </div>
-          <p className="font-display text-base font-semibold text-[#8fa3b8]">No plans found</p>
-          <p className="mt-1 text-sm text-[#4d6075]">Create your first membership plan to get started.</p>
+          <p className="font-display text-base font-bold text-[#162623]">No plans found</p>
+          <p className="mt-1 text-sm text-[#7a8b87]">Create your first membership plan to get started.</p>
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -229,7 +224,7 @@ export default function Plans() {
                 className="sm:col-span-2"
               />
             </div>
-            <div className="flex justify-end gap-3 border-t border-[#1e2a3a] pt-4">
+            <div className="flex justify-end gap-3 border-t border-[#eff4f1] pt-4">
               <Button type="button" variant="secondary" onClick={() => setFormOpen(false)}>Cancel</Button>
               <Button type="submit" loading={saving}>
                 <FiSave size={14} /> {saving ? "Saving…" : "Save plan"}
@@ -247,23 +242,23 @@ export default function Plans() {
           onClose={() => setSelected(null)}
           size="sm"
         >
-          <dl className="divide-y divide-[#1e2a3a] text-sm">
+          <dl className="divide-y divide-[#eff4f1] text-sm">
             {[
               ["Price",       `₹${Number(selected.price).toLocaleString()}`],
               ["Duration",    `${selected.duration_months} months`],
               ["Description", selected.description],
             ].map(([label, value]) => (
               <div key={label} className="flex justify-between gap-4 py-3">
-                <dt className="text-[#4d6075]">{label}</dt>
-                <dd className="text-right font-medium text-[#c8d6e5]">{value || "—"}</dd>
+                <dt className="text-[#7a8b87]">{label}</dt>
+                <dd className="text-right font-semibold text-[#162623]">{value || "—"}</dd>
               </div>
             ))}
             <div className="flex justify-between gap-4 py-3">
-              <dt className="text-[#4d6075]">Status</dt>
+              <dt className="text-[#7a8b87]">Status</dt>
               <dd><Badge variant={selected.active ? "teal" : "slate"}>{selected.active ? "Active" : "Inactive"}</Badge></dd>
             </div>
           </dl>
-          <div className="mt-4 flex justify-end gap-3 border-t border-[#1e2a3a] pt-4">
+          <div className="mt-4 flex justify-end gap-3 border-t border-[#eff4f1] pt-4">
             <Button size="sm" onClick={() => setSelected(null)}>Close</Button>
           </div>
         </Modal>

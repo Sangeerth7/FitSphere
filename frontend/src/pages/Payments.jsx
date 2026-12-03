@@ -27,7 +27,7 @@ function paymentStatusVariant(status) {
 }
 
 function methodBadge(method) {
-  const map = { upi: "blue", cash: "teal", card: "slate" };
+  const map = { upi: "blue", cash: "teal", card: "slate", razorpay: "coral" };
   return (
     <Badge variant={map[method?.toLowerCase()] || "default"}>
       {method?.toUpperCase() || "—"}
@@ -197,7 +197,7 @@ export default function Payments() {
           <button
             onClick={() => openReceipt(row)}
             title="View itemized receipt"
-            className="rounded-lg p-2 text-[#4d6075] hover:bg-[#e3f4f1] hover:text-[#1d6e64] transition"
+            className="rounded-lg p-2 text-[#7a8b87] hover:bg-[#e3f4f1] hover:text-[#1d6e64] transition"
           >
             <FiFileText size={15} />
           </button>
@@ -227,7 +227,7 @@ export default function Payments() {
       <Alert variant="error">{error}</Alert>
       <Alert variant="success">{success}</Alert>
 
-      <div className="overflow-hidden rounded-2xl border border-[#1e2a3a] bg-[#141c26]">
+      <div className="overflow-hidden rounded-3xl border border-[#e6ece8] bg-white/95 shadow-[0_10px_28px_-14px_rgba(22,38,35,0.10)]">
         {loading ? <div className="px-5"><Loading label="Loading payments…" /></div> : (
           <Table rows={payments} columns={columns} empty="No payments found" />
         )}
@@ -302,7 +302,7 @@ export default function Payments() {
               placeholder="Installment #1 / UPI ref"
             />
 
-            <div className="flex justify-end gap-3 border-t border-[#1e2a3a] pt-4">
+            <div className="flex justify-end gap-3 border-t border-[#eff4f1] pt-4">
               <Button type="button" variant="secondary" onClick={() => setFormOpen(false)}>Cancel</Button>
               <Button type="submit" loading={saving}>
                 <FiSave size={14} /> {saving ? "Saving…" : "Save payment"}

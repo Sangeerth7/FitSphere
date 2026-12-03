@@ -40,7 +40,7 @@ function AvailabilityBadge({ available }) {
 function TrainerAvatar({ id }) {
   const letters = `T${id}`;
   return (
-    <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#1a2800] text-[12px] font-bold text-amber-400">
+    <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#eeecfd] text-[12px] font-bold text-[#5e4cd6]">
       {letters}
     </div>
   );
@@ -152,8 +152,8 @@ export default function Trainers() {
         <div className="flex items-center gap-2.5">
           <TrainerAvatar id={row.id} />
           <div>
-            <p className="font-semibold text-[#c8d6e5]">{row.user || `Trainer #${row.id}`}</p>
-            <p className="text-[11px] text-[#4d6075]">{row.specialization || "—"}</p>
+            <p className="font-semibold text-[#162623]">{row.user || `Trainer #${row.id}`}</p>
+            <p className="text-[11px] text-[#7a8b87]">{row.specialization || "—"}</p>
           </div>
         </div>
       ),
@@ -169,7 +169,7 @@ export default function Trainers() {
         <div className="flex items-center gap-1">
           <button
             onClick={() => setSelectedTrainer(row)}
-            className="rounded-lg p-2 text-[#4d6075] transition hover:bg-[#1e2a3a] hover:text-[#f0f4f8]"
+            className="rounded-lg p-2 text-[#7a8b87] transition hover:bg-[#f2efe9] hover:text-[#162623]"
             title="View trainer"
           >
             <FiEye size={14} />
@@ -178,14 +178,14 @@ export default function Trainers() {
             <>
               <button
                 onClick={() => openEdit(row)}
-                className="rounded-lg p-2 text-[#4d6075] transition hover:bg-[#0f3a37] hover:text-[#14b8a6]"
+                className="rounded-lg p-2 text-[#7a8b87] transition hover:bg-[#e3f4f1] hover:text-[#1d6e64]"
                 title="Edit trainer"
               >
                 <FiEdit2 size={14} />
               </button>
               <button
                 onClick={() => deleteTrainer(row)}
-                className="rounded-lg p-2 text-[#4d6075] transition hover:bg-red-950/50 hover:text-red-400"
+                className="rounded-lg p-2 text-[#7a8b87] transition hover:bg-rose-50 hover:text-rose-600"
                 title="Delete trainer"
               >
                 <FiTrash2 size={14} />
@@ -220,7 +220,7 @@ export default function Trainers() {
       <Alert variant="error">{error}</Alert>
       <Alert variant="success">{success}</Alert>
 
-      <div className="overflow-hidden rounded-2xl border border-[#1e2a3a] bg-[#141c26]">
+      <div className="overflow-hidden rounded-3xl border border-[#e6ece8] bg-white/95 shadow-[0_10px_28px_-14px_rgba(22,38,35,0.10)]">
         {loading ? <div className="px-5"><Loading label="Loading trainers…" /></div> : (
           <Table rows={trainers} columns={columns} empty="No trainers found" />
         )}
@@ -244,7 +244,7 @@ export default function Trainers() {
               <Field label="Qualification" name="qualification" value={form.qualification} onChange={handleChange} required />
               <CheckField label="Available for sessions" name="availability" checked={form.availability} onChange={handleChange} />
             </div>
-            <div className="flex justify-end gap-3 border-t border-[#1e2a3a] pt-4">
+            <div className="flex justify-end gap-3 border-t border-[#eff4f1] pt-4">
               <Button type="button" variant="secondary" onClick={() => setFormOpen(false)}>Cancel</Button>
               <Button type="submit" loading={saving}>
                 <FiSave size={14} /> {saving ? "Saving…" : "Save trainer"}
@@ -262,7 +262,7 @@ export default function Trainers() {
           onClose={() => setSelectedTrainer(null)}
           size="sm"
         >
-          <dl className="divide-y divide-[#1e2a3a] text-sm">
+          <dl className="divide-y divide-[#eff4f1] text-sm">
             {[
               ["User ID",        selectedTrainer.user],
               ["Specialization", selectedTrainer.specialization],
@@ -271,16 +271,16 @@ export default function Trainers() {
               ["Salary",         selectedTrainer.salary ? `₹${Number(selectedTrainer.salary).toLocaleString()}` : "—"],
             ].map(([label, value]) => (
               <div key={label} className="flex justify-between gap-4 py-3">
-                <dt className="text-[#4d6075]">{label}</dt>
-                <dd className="text-right font-medium text-[#c8d6e5]">{value || "—"}</dd>
+                <dt className="text-[#7a8b87]">{label}</dt>
+                <dd className="text-right font-semibold text-[#162623]">{value || "—"}</dd>
               </div>
             ))}
             <div className="flex justify-between gap-4 py-3">
-              <dt className="text-[#4d6075]">Status</dt>
+              <dt className="text-[#7a8b87]">Status</dt>
               <dd><AvailabilityBadge available={selectedTrainer.availability} /></dd>
             </div>
           </dl>
-          <div className="mt-4 flex justify-end gap-3 border-t border-[#1e2a3a] pt-4">
+          <div className="mt-4 flex justify-end gap-3 border-t border-[#eff4f1] pt-4">
             {canManage && (
               <Button
                 variant="secondary"

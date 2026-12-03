@@ -192,8 +192,8 @@ export default function Enrollments() {
   };
 
   const columns = [
-    { key: "id",     label: "#",      render: (row) => <span className="text-[#4d6075] text-xs">#{row.id}</span> },
-    { key: "member", label: "Member", render: (row) => <span className="font-medium text-[#c8d6e5]">{memberName(row)}</span> },
+    { key: "id",     label: "#",      render: (row) => <span className="text-[#7a8b87] text-xs">#{row.id}</span> },
+    { key: "member", label: "Member", render: (row) => <span className="font-semibold text-[#162623]">{memberName(row)}</span> },
     { key: "plan",   label: "Plan",   render: (row) => planName(row) },
     { key: "start_date", label: "Dates", render: (row) => `${row.start_date} → ${row.end_date || "—"}` },
     {
@@ -220,13 +220,13 @@ export default function Enrollments() {
       label: "Actions",
       render: (row) => (
         <div className="flex gap-1">
-          <button onClick={() => renew(row)} title="Renew enrollment" className="rounded-lg p-2 text-[#4d6075] hover:bg-[#e3f4f1] hover:text-[#1d6e64] transition">
+          <button onClick={() => renew(row)} title="Renew enrollment" className="rounded-lg p-2 text-[#7a8b87] hover:bg-[#e3f4f1] hover:text-[#1d6e64] transition">
             <FiRotateCw size={14} />
           </button>
-          <button onClick={() => openEdit(row)} title="Edit enrollment" className="rounded-lg p-2 text-[#4d6075] hover:bg-[#0f3a37] hover:text-[#14b8a6] transition">
+          <button onClick={() => openEdit(row)} title="Edit enrollment" className="rounded-lg p-2 text-[#7a8b87] hover:bg-[#e3f4f1] hover:text-[#1d6e64] transition">
             <FiEdit2 size={14} />
           </button>
-          <button onClick={() => remove(row)} title="Delete enrollment" className="rounded-lg p-2 text-[#4d6075] hover:bg-red-950/50 hover:text-red-400 transition">
+          <button onClick={() => remove(row)} title="Delete enrollment" className="rounded-lg p-2 text-[#7a8b87] hover:bg-rose-50 hover:text-rose-600 transition">
             <FiTrash2 size={14} />
           </button>
         </div>
@@ -255,7 +255,7 @@ export default function Enrollments() {
       <Alert variant="error">{error}</Alert>
       <Alert variant="success">{success}</Alert>
 
-      <div className="overflow-hidden rounded-2xl border border-[#1e2a3a] bg-[#141c26]">
+      <div className="overflow-hidden rounded-3xl border border-[#e6ece8] bg-white/95 shadow-[0_10px_28px_-14px_rgba(22,38,35,0.10)]">
         {loading ? <div className="px-5"><Loading label="Loading enrollments…" /></div> : (
           <Table rows={enrollments} columns={columns} empty="No enrollments found" />
         )}
@@ -341,7 +341,7 @@ export default function Enrollments() {
             )}
 
             {estimatedEndDate && (
-              <div className="flex items-start gap-2.5 rounded-xl border border-[#0f3a37] bg-[#0a2e2c] px-4 py-3 text-sm text-[#14b8a6]">
+              <div className="flex items-start gap-2.5 rounded-2xl border border-[#bde2dc] bg-[#e3f4f1] px-4 py-3 text-sm text-[#1d6e64]">
                 <FiHeart size={14} className="mt-0.5 shrink-0" />
                 <div>
                   <span className="font-semibold">Estimated end date: </span>
@@ -350,7 +350,7 @@ export default function Enrollments() {
               </div>
             )}
 
-            <div className="flex justify-end gap-3 border-t border-[#1e2a3a] pt-4">
+            <div className="flex justify-end gap-3 border-t border-[#eff4f1] pt-4">
               <Button type="button" variant="secondary" onClick={() => setFormOpen(false)}>Cancel</Button>
               <Button type="submit" loading={saving}>
                 <FiSave size={14} /> {saving ? "Saving…" : "Save enrollment"}

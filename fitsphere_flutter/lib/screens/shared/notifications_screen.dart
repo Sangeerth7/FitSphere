@@ -392,7 +392,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                                   padding: const EdgeInsets.only(bottom: 10),
                                   child: Card(
                                     color: isUnread
-                                        ? const Color(0xFFF3FAF6)
+                                        ? AppColors.primaryLight.withValues(alpha: 0.55)
                                         : AppColors.surface,
                                     child: ListTile(
                                       onTap: () => _markRead(item),
