@@ -25,6 +25,7 @@ import MemberProgress from "./pages/member/MemberProgress";
 import MemberProfile from "./pages/member/MemberProfile";
 import Notifications from "./pages/Notifications";
 import Reports from "./pages/Reports";
+import Retention from "./pages/Retention";
 import Sessions from "./pages/Sessions";
 import CoachChat from "./pages/CoachChat";
 
@@ -47,6 +48,7 @@ export default function App() {
               <Route path="sessions" element={<Sessions />} />
               <Route path="notifications" element={<Notifications />} />
               <Route path="reports" element={<Reports />} />
+              <Route path="retention" element={<Retention />} />
             </Route>
             <Route path="trainer" element={<TrainerRoute />}>
               <Route index element={<TrainerDashboard />} />

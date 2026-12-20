@@ -32,6 +32,7 @@ class Member(models.Model):
 
     phone = models.CharField(max_length=15, blank=True, null=True)
     age = models.PositiveIntegerField(blank=True, null=True)
+    date_of_birth = models.DateField(blank=True, null=True)
     gender = models.CharField(max_length=10, blank=True, null=True)
 
     height = models.DecimalField(

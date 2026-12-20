@@ -9,6 +9,7 @@ import '../shared/sessions_screen.dart';
 import '../trainer/trainer_attendance.dart';
 import 'admin_plans.dart';
 import 'admin_reports.dart';
+import 'admin_retention.dart';
 import 'admin_trainers.dart';
 
 class AdminMoreScreen extends StatelessWidget {
@@ -72,6 +73,13 @@ class AdminMoreScreen extends StatelessWidget {
                 title: const Text('Reports & CSV Exports'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => _open(context, const AdminReportsScreen()),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.trending_down_outlined, color: AppColors.coralDark),
+                title: const Text('Churn Risk, Inactive & Birthdays'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _open(context, const AdminRetentionScreen()),
               ),
               const Divider(height: 1),
               ListTile(

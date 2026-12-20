@@ -27,6 +27,7 @@ const adminNav = [
   { label: "Attendance", path: "/attendance", icon: FiCalendar, group: "operations" },
   { label: "Sessions & Classes", path: "/sessions", icon: FiCalendar, group: "operations" },
   { label: "Reports & CSV", path: "/reports", icon: FiBarChart2, group: "operations" },
+  { label: "Churn & Birthdays", path: "/retention", icon: FiTrendingUp, group: "operations" },
   { label: "Notifications", path: "/notifications", icon: FiBell, group: "operations" },
 ];
 

@@ -17,6 +17,7 @@ const blankMember = {
   password: "",
   phone: "",
   age: "",
+  date_of_birth: "",
   gender: "male",
   height: "",
   weight: "",
@@ -117,6 +118,7 @@ export default function Members() {
       password: "",
       phone: m.phone || "",
       age: m.age ?? "",
+      date_of_birth: m.date_of_birth || "",
       gender: m.gender || "male",
       height: m.height ?? "",
       weight: m.weight ?? "",
@@ -140,6 +142,7 @@ export default function Members() {
         email: form.email,
         phone: form.phone || null,
         age: form.age ? Number(form.age) : null,
+        date_of_birth: form.date_of_birth || null,
         gender: form.gender || null,
         height: form.height ? Number(form.height) : null,
         weight: form.weight ? Number(form.weight) : null,
@@ -341,6 +344,12 @@ export default function Members() {
                 type="number"
                 value={form.age}
                 onChange={(e) => setForm((p) => ({ ...p, age: e.target.value }))}
+              />
+              <Field
+                label="Date of birth"
+                type="date"
+                value={form.date_of_birth}
+                onChange={(e) => setForm((p) => ({ ...p, date_of_birth: e.target.value }))}
               />
               <SelectField
                 label="Gender"

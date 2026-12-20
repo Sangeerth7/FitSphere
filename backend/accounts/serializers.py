@@ -180,6 +180,7 @@ class MemberSerializer(serializers.ModelSerializer):
             "password",
             "phone",
             "age",
+            "date_of_birth",
             "gender",
             "height",
             "weight",

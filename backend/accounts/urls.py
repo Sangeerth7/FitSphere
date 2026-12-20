@@ -29,6 +29,8 @@ from .views import (
     PaymentViewSet,
     ProgressLogViewSet,
     RegisterView,
+    RetentionDashboardView,
+    RetentionReminderView,
     SessionBookingViewSet,
     TrainerDetailView,
     TrainerListCreateView,
@@ -69,6 +71,8 @@ urlpatterns = [
     path("me/", MeView.as_view(), name="me"),
     path("reports/summary/", AdminReportsSummaryView.as_view(), name="reports-summary"),
     path("reports/export/", AdminReportsExportView.as_view(), name="reports-export"),
+    path("retention/dashboard/", RetentionDashboardView.as_view(), name="retention-dashboard"),
+    path("retention/send-reminder/", RetentionReminderView.as_view(), name="retention-reminder"),
 
     # Generate personalized plans
     path(

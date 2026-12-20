@@ -81,6 +81,7 @@ from .serializers import (
     record_progress_snapshot,
 )
 from .services.adaptive_coach import apply_coach_adjustment, run_weekly_coach_sweep
+from .services.retention import build_retention_dashboard, send_retention_reminder
 from .services.ai_recommender import recommend_diet_with_ai, recommend_workout_with_ai
 from .services.membership import get_active_enrollment, sync_expired_enrollments
 from .services.notifications import (
@@ -302,6 +303,7 @@ class MeView(APIView):
             for field in (
                 "phone",
                 "age",
+                "date_of_birth",
                 "gender",
                 "height",
                 "weight",
@@ -2413,4 +2415,42 @@ class MealLogViewSet(viewsets.ModelViewSet):
             },
             "adherence_pct": min(200, round((eaten_cal / planned_cal) * 100)) if planned_cal > 0 else 0,
             "logs": MealLogSerializer(logs, many=True).data,
+        })
+
+
+class RetentionDashboardView(APIView):
+    permission_classes = [IsAdmin]
+
+    def get(self, request):
+        try:
+            inactive_days = max(1, int(request.query_params.get("inactive_days", 14)))
+            birthday_days = max(0, int(request.query_params.get("birthday_days", 14)))
+        except ValueError as exc:
+            raise ValidationError({"detail": "inactive_days and birthday_days must be integers."}) from exc
+        return Response(
+            build_retention_dashboard(
+                inactive_days=inactive_days,
+                birthday_days=birthday_days,
+            )
+        )
+
+
+class RetentionReminderView(APIView):
+    permission_classes = [IsAdmin]
+
+    def post(self, request):
+        member_id = request.data.get("member_id")
+        reminder_type = (request.data.get("reminder_type") or "churn").strip().lower()
+        custom_message = (request.data.get("custom_message") or "").strip()
+        if reminder_type not in {"churn", "inactive", "birthday"}:
+            raise ValidationError({"reminder_type": "Choose churn, inactive, or birthday."})
+        member = Member.objects.select_related("user").filter(pk=member_id).first()
+        if member is None:
+            raise ValidationError({"member_id": "Member not found."})
+        notif = send_retention_reminder(member, reminder_type=reminder_type, custom_message=custom_message)
+        return Response({
+            "sent": notif is not None,
+            "member_id": member.id,
+            "username": member.user.username,
+            "reminder_type": reminder_type,
         })

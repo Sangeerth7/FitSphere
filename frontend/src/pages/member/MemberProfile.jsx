@@ -59,6 +59,7 @@ export default function MemberProfile() {
           email:               data.email           || "",
           phone:               data.phone           || m.phone || "",
           age:                 m.age                ?? "",
+          date_of_birth:       m.date_of_birth      || "",
           gender:              m.gender             || "",
           height:              m.height             ?? "",
           weight:              m.weight             ?? "",
@@ -90,6 +91,7 @@ export default function MemberProfile() {
         email:               form.email,
         phone:               form.phone,
         age:                 form.age      ? Number(form.age)    : null,
+        date_of_birth:       form.date_of_birth || null,
         gender:              form.gender   || null,
         height:              form.height   ? Number(form.height) : null,
         weight:              form.weight   ? Number(form.weight) : null,
@@ -154,6 +156,12 @@ export default function MemberProfile() {
                   max="100"
                   value={form.age}
                   onChange={set("age")}
+                />
+                <Field
+                  label="Date of birth"
+                  type="date"
+                  value={form.date_of_birth}
+                  onChange={set("date_of_birth")}
                 />
                 <SelectField label="Gender" value={form.gender} onChange={set("gender")}>
                   <option value="">Select…</option>

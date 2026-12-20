@@ -51,6 +51,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
   final _emailCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _ageCtrl = TextEditingController();
+  final _dobCtrl = TextEditingController();
   final _heightCtrl = TextEditingController();
   final _weightCtrl = TextEditingController();
   final _goalCtrl = TextEditingController();
@@ -76,6 +77,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
     _emailCtrl.dispose();
     _phoneCtrl.dispose();
     _ageCtrl.dispose();
+    _dobCtrl.dispose();
     _heightCtrl.dispose();
     _weightCtrl.dispose();
     _goalCtrl.dispose();
@@ -102,6 +104,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
         _phoneCtrl.text = (data['phone'] ?? m?['phone'] ?? '').toString();
         if (m != null) {
           _ageCtrl.text = m['age']?.toString() ?? '';
+          _dobCtrl.text = (m['date_of_birth'] ?? '').toString();
           _heightCtrl.text = m['height']?.toString() ?? '';
           _weightCtrl.text = m['weight']?.toString() ?? '';
           _goalCtrl.text = (m['goal'] ?? '').toString();
@@ -139,6 +142,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
           'email': _emailCtrl.text.trim(),
           'phone': _phoneCtrl.text.trim(),
           'age': int.tryParse(_ageCtrl.text.trim()),
+          'date_of_birth': _dobCtrl.text.trim().isEmpty ? null : _dobCtrl.text.trim(),
           'gender': _gender,
           'height': double.tryParse(_heightCtrl.text.trim()),
           'weight': double.tryParse(_weightCtrl.text.trim()),
@@ -236,6 +240,14 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                           ),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _dobCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Date of Birth (YYYY-MM-DD)',
+                        hintText: '1998-05-14',
+                      ),
                     ),
                     const SizedBox(height: 12),
                     Row(

@@ -2187,6 +2187,74 @@ class NutritionLoggingTests(TestCase):
 		self.assertEqual(len(summary.data["logs"]), 2)
 
 
+class RetentionDashboardTests(TestCase):
+	def setUp(self):
+		self.client = APIClient()
+		self.admin_user = get_user_model().objects.create_user(
+			username="ret-admin",
+			password="StrongPassword123!",
+			role="admin",
+		)
+		self.member_user = get_user_model().objects.create_user(
+			username="ret-at-risk",
+			password="StrongPassword123!",
+			role="member",
+		)
+		today = timezone.localdate()
+		self.member = Member.objects.create(
+			user=self.member_user,
+			date_of_birth=today.replace(year=1996),
+			join_date=today - timedelta(days=50),
+		)
+		plan = MembershipPlan.objects.create(name="Gold", duration_months=1, price=Decimal("1000.00"))
+		self.enrollment = MembershipEnrollment.objects.create(
+			member=self.member,
+			plan=plan,
+			start_date=today - timedelta(days=27),
+			end_date=today + timedelta(days=3),
+			status="active",
+		)
+		Payment.objects.create(
+			enrollment=self.enrollment,
+			amount=Decimal("1180.00"),
+			payment_method="upi",
+			status="pending",
+		)
+		for offset in (25, 27, 29, 31, 33, 35):
+			Attendance.objects.create(
+				member=self.member,
+				date=today - timedelta(days=offset),
+				check_in="08:00:00",
+				status="present",
+			)
+
+	def test_retention_scoring_inactive_birthdays_and_one_tap_reminder(self):
+		self.client.force_authenticate(user=self.member_user)
+		self.assertEqual(self.client.get("/api/accounts/retention/dashboard/").status_code, 403)
+
+		self.client.force_authenticate(user=self.admin_user)
+		res = self.client.get("/api/accounts/retention/dashboard/")
+		self.assertEqual(res.status_code, 200)
+		self.assertGreaterEqual(res.data["summary"]["high_risk_count"], 1)
+		risk_row = next(r for r in res.data["at_risk"] if r["member_id"] == self.member.id)
+		self.assertEqual(risk_row["risk_level"], "high")
+		self.assertGreaterEqual(risk_row["risk_score"], 70)
+		self.assertTrue(any(r["member_id"] == self.member.id for r in res.data["inactive_members"]))
+		self.assertTrue(any(r["member_id"] == self.member.id and r["is_today"] for r in res.data["upcoming_birthdays"]))
+
+		rem_res = self.client.post(
+			"/api/accounts/retention/send-reminder/",
+			{"member_id": self.member.id, "reminder_type": "birthday"},
+			format="json",
+		)
+		self.assertEqual(rem_res.status_code, 200)
+		self.assertTrue(rem_res.data["sent"])
+		self.assertTrue(
+			Notification.objects.filter(recipient=self.member_user, title="Happy Birthday from FitSphere!").exists()
+		)
+
+
+
 
 
 

@@ -12,6 +12,7 @@ import '../shared/sessions_screen.dart';
 import '../trainer/trainer_attendance.dart';
 import 'admin_plans.dart';
 import 'admin_reports.dart';
+import 'admin_retention.dart';
 import 'admin_trainers.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
@@ -238,6 +239,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               onTap: () => _pushScreen(
                 const NotificationsScreen(isAdmin: true, initialTab: 1),
               ),
+            ),
+            _ModuleTile(
+              icon: Icons.trending_down_outlined,
+              color: AppColors.coralDark,
+              bg: AppColors.coralLight,
+              title: 'Churn Risk, Inactive & Birthdays',
+              subtitle: 'At-risk retention scores, inactive list & one-tap reminders',
+              onTap: () => _pushScreen(const AdminRetentionScreen()),
             ),
             _ModuleTile(
               icon: Icons.event_available_outlined,

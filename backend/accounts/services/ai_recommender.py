@@ -8,6 +8,7 @@ from accounts.services.diet_recommender import (
     recommend_diet,
 )
 from accounts.services.health_constraints import (
+    apply_diet_health_constraints,
     apply_workout_health_constraints,
     parse_health_text,
 )
@@ -123,22 +124,30 @@ def recommend_diet_with_ai(member, use_ai=None):
         profile = _diet_profile(member)
         recommendation = _try_ai("diet", profile)
         with transaction.atomic():
+            raw_meals = [
+                (meal["meal_type"], meal["food"], meal["quantity"], set())
+                for meal in recommendation["meals"]
+            ]
+            cal_target, _, constrained_meals, health_summary = apply_diet_health_constraints(
+                recommendation["calories_target"], 1.5, raw_meals, member
+            )
+            notes_by_idx = [meal["notes"] for meal in recommendation["meals"]]
             plan = DietPlan.objects.create(
                 member=member,
                 name=f"AI {recommendation['goal'].replace('_', ' ').title()} Diet Plan",
                 goal=recommendation["goal"],
-                description="AI-assisted recommendation validated by FitSphere.",
-                calories_target=recommendation["calories_target"],
+                description=f"AI-assisted recommendation validated by FitSphere.{health_summary}",
+                calories_target=cal_target,
             )
             DietMeal.objects.bulk_create([
                 DietMeal(
                     diet_plan=plan,
-                    meal_type=meal["meal_type"],
-                    food=meal["food"],
-                    quantity=meal["quantity"],
-                    notes=meal["notes"],
+                    meal_type=mt,
+                    food=food,
+                    quantity=qty,
+                    notes=notes_by_idx[idx],
                 )
-                for meal in recommendation["meals"]
+                for idx, (mt, food, qty, _tags) in enumerate(constrained_meals)
             ])
         return plan, "ollama"
     except (OllamaError, RecommendationValidationError, ValueError, TypeError, json.JSONDecodeError):
