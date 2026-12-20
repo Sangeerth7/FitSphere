@@ -19,6 +19,7 @@ dist/
 build/
 .expo/
 backend/staticfiles/
+backend/media/
 
 # Archives
 *.zip

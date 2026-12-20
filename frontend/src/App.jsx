@@ -24,6 +24,7 @@ import MemberAttendance from "./pages/member/MemberAttendance";
 import MemberProgress from "./pages/member/MemberProgress";
 import MemberProfile from "./pages/member/MemberProfile";
 import Notifications from "./pages/Notifications";
+import Engagement from "./pages/Engagement";
 import Reports from "./pages/Reports";
 import Retention from "./pages/Retention";
 import Sessions from "./pages/Sessions";
@@ -47,6 +48,7 @@ export default function App() {
               <Route path="attendance" element={<Attendance />} />
               <Route path="sessions" element={<Sessions />} />
               <Route path="notifications" element={<Notifications />} />
+              <Route path="engagement" element={<Engagement />} />
               <Route path="reports" element={<Reports />} />
               <Route path="retention" element={<Retention />} />
             </Route>
@@ -58,6 +60,7 @@ export default function App() {
               <Route path="attendance" element={<TrainerAttendance />} />
               <Route path="sessions" element={<Sessions />} />
               <Route path="chat" element={<CoachChat />} />
+              <Route path="engagement" element={<Engagement />} />
               <Route path="notifications" element={<Notifications />} />
               <Route path="profile" element={<TrainerProfile />} />
             </Route>
@@ -70,6 +73,7 @@ export default function App() {
               <Route path="sessions" element={<Sessions />} />
               <Route path="chat" element={<CoachChat />} />
               <Route path="progress" element={<MemberProgress />} />
+              <Route path="engagement" element={<Engagement />} />
               <Route path="notifications" element={<Notifications />} />
               <Route path="profile" element={<MemberProfile />} />
             </Route>

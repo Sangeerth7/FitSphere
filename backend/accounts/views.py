@@ -20,6 +20,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, generics, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -28,6 +29,8 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from .models import (
     Announcement,
     Attendance,
+    BadgeDefinition,
+    ChallengeParticipant,
     CoachAdjustment,
     CoachMessage,
     DietMeal,
@@ -36,16 +39,21 @@ from .models import (
     Exercise,
     Expense,
     FoodItem,
+    GymChallenge,
     GymSession,
     MealLog,
     Member,
+    MemberBadge,
+    MemberGoal,
     MembershipEnrollment,
     MembershipPlan,
     Notification,
     Payment,
     ProgressLog,
+    ProgressPhoto,
     SessionBooking,
     Trainer,
+    TrainerReview,
     User,
     WeeklyCoachSummary,
     WorkoutPlan,
@@ -55,6 +63,7 @@ from .permissions import IsAdmin, IsAdminOrTrainer
 from .serializers import (
     AnnouncementSerializer,
     AttendanceSerializer,
+    BadgeDefinitionSerializer,
     CoachAdjustmentSerializer,
     CoachMessageSerializer,
     DietPlanSerializer,
@@ -62,9 +71,12 @@ from .serializers import (
     ExerciseSerializer,
     ExpenseSerializer,
     FoodItemSerializer,
+    GymChallengeSerializer,
     GymSessionSerializer,
     LoginSerializer,
     MealLogSerializer,
+    MemberBadgeSerializer,
+    MemberGoalSerializer,
     MemberSerializer,
     MembershipEnrollmentSerializer,
     MembershipPlanSerializer,
@@ -74,8 +86,10 @@ from .serializers import (
     PasswordResetRequestSerializer,
     PaymentSerializer,
     ProgressLogSerializer,
+    ProgressPhotoSerializer,
     RegisterSerializer,
     SessionBookingSerializer,
+    TrainerReviewSerializer,
     TrainerSerializer,
     WeeklyCoachSummarySerializer,
     WorkoutPlanSerializer,
@@ -83,6 +97,7 @@ from .serializers import (
     record_progress_snapshot,
 )
 from .services.adaptive_coach import apply_coach_adjustment, run_weekly_coach_sweep
+from .services.engagement import evaluate_member_badges, promote_next_waitlisted
 from .services.retention import build_retention_dashboard, send_retention_reminder
 from .services.ai_recommender import recommend_diet_with_ai, recommend_workout_with_ai
 from .services.membership import (
@@ -1557,6 +1572,8 @@ class GymSessionViewSet(viewsets.ModelViewSet):
         if self.request.method in ("GET", "HEAD", "OPTIONS") or getattr(self, "action", None) in (
             "book",
             "cancel_booking",
+            "join_waitlist",
+            "leave_waitlist",
         ):
             return [IsAuthenticated()]
         return [IsAdminOrTrainer()]
@@ -1704,6 +1721,63 @@ class GymSessionViewSet(viewsets.ModelViewSet):
                 title="Booking Cancelled",
                 message=f'{member.user.username} cancelled "{session.title}" on {session.date}.',
             )
+        promote_next_waitlisted(session)
+        return Response(SessionBookingSerializer(booking).data)
+
+    @action(detail=True, methods=["post"], url_path="join-waitlist")
+    def join_waitlist(self, request, pk=None):
+        if request.user.role != "member":
+            raise PermissionDenied("Members can join session waitlists.")
+        member = _related(request.user, "member_profile")
+        if member is None or not member.is_active:
+            raise PermissionDenied("Your member profile is not active.")
+        if get_active_enrollment(member) is None:
+            raise ValidationError({"detail": "An active gym membership is required."})
+
+        with transaction.atomic():
+            session = GymSession.objects.select_for_update().get(pk=pk)
+            if session.status != "scheduled":
+                raise ValidationError({"detail": "This session is not open."})
+            existing = SessionBooking.objects.filter(session=session, member=member).first()
+            if existing and existing.status in ("booked", "attended"):
+                raise ValidationError({"detail": "You are already booked for this session."})
+            if existing and existing.status == "waitlisted":
+                return Response(SessionBookingSerializer(existing).data)
+
+            if session.seats_left > 0:
+                if existing:
+                    existing.status = "booked"
+                    existing.save(update_fields=["status", "updated_at"])
+                    booking = existing
+                else:
+                    booking = SessionBooking.objects.create(
+                        session=session, member=member, status="booked"
+                    )
+                return Response(SessionBookingSerializer(booking).data, status=status.HTTP_201_CREATED)
+
+            if existing:
+                existing.status = "waitlisted"
+                existing.save(update_fields=["status", "updated_at"])
+                booking = existing
+            else:
+                booking = SessionBooking.objects.create(
+                    session=session, member=member, status="waitlisted"
+                )
+        return Response(SessionBookingSerializer(booking).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="leave-waitlist")
+    def leave_waitlist(self, request, pk=None):
+        session = self.get_object()
+        if request.user.role != "member":
+            raise PermissionDenied("Members can leave session waitlists.")
+        member = _related(request.user, "member_profile")
+        booking = SessionBooking.objects.filter(
+            session=session, member=member, status="waitlisted"
+        ).first()
+        if booking is None:
+            raise ValidationError({"detail": "You are not on the waitlist for this session."})
+        booking.status = "cancelled"
+        booking.save(update_fields=["status", "updated_at"])
         return Response(SessionBookingSerializer(booking).data)
 
 
@@ -1742,6 +1816,7 @@ class SessionBookingViewSet(viewsets.ReadOnlyModelViewSet):
                 title="Booking Cancelled",
                 message=f'{booking.member.user.username} cancelled "{booking.session.title}".',
             )
+        promote_next_waitlisted(booking.session)
         return Response(self.get_serializer(booking).data)
 
     @action(detail=True, methods=["post"], url_path="mark-status", permission_classes=[IsAdminOrTrainer])
@@ -2626,3 +2701,195 @@ class ExpenseViewSet(viewsets.ModelViewSet):
             "net_profit": str((total_income - total_expense).quantize(Decimal("0.01"))),
             "series": series,
         })
+
+
+class BadgeViewSet(viewsets.ReadOnlyModelViewSet):
+    serializer_class = BadgeDefinitionSerializer
+    permission_classes = [IsAuthenticated]
+    queryset = BadgeDefinition.objects.all()
+
+    @action(detail=False, methods=["get"], url_path="my")
+    def my_badges(self, request):
+        member = _related(request.user, "member_profile")
+        if member is None:
+            return Response({"earned_count": 0, "total_badges": self.get_queryset().count(), "results": []})
+        evaluate_member_badges(member)
+        earned_map = {
+            mb.badge_id: mb
+            for mb in MemberBadge.objects.filter(member=member).select_related("badge")
+        }
+        items = []
+        for badge in self.get_queryset():
+            mb = earned_map.get(badge.id)
+            items.append({
+                "id": badge.id,
+                "slug": badge.slug,
+                "title": badge.title,
+                "description": badge.description,
+                "icon": badge.icon,
+                "threshold": badge.threshold,
+                "earned": mb is not None,
+                "earned_at": mb.earned_at.isoformat() if mb else None,
+            })
+        return Response({
+            "earned_count": len(earned_map),
+            "total_badges": len(items),
+            "results": items,
+        })
+
+
+class ChallengeViewSet(viewsets.ModelViewSet):
+    serializer_class = GymChallengeSerializer
+
+    def get_permissions(self):
+        if self.request.method in ("GET", "HEAD", "OPTIONS") or getattr(self, "action", None) in (
+            "join",
+            "log_progress",
+        ):
+            return [IsAuthenticated()]
+        return [IsAdminOrTrainer()]
+
+    def get_queryset(self):
+        return GymChallenge.objects.select_related("created_by").prefetch_related("participants").order_by("-start_date", "-id")
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+
+    @action(detail=True, methods=["post"], url_path="join")
+    def join(self, request, pk=None):
+        if request.user.role != "member":
+            raise PermissionDenied("Only members can join challenges.")
+        member = _related(request.user, "member_profile")
+        challenge = self.get_object()
+        entry, _ = ChallengeParticipant.objects.get_or_create(challenge=challenge, member=member)
+        if challenge.metric == "attendance":
+            visits = Attendance.objects.filter(
+                member=member,
+                status="present",
+                date__range=(challenge.start_date, challenge.end_date),
+            ).count()
+            entry.progress_value = visits
+            entry.completed = visits >= challenge.target_value
+            entry.save(update_fields=["progress_value", "completed"])
+            evaluate_member_badges(member)
+        return Response(self.get_serializer(challenge).data)
+
+    @action(detail=True, methods=["post"], url_path="log-progress")
+    def log_progress(self, request, pk=None):
+        if request.user.role != "member":
+            raise PermissionDenied("Only members can log challenge progress.")
+        member = _related(request.user, "member_profile")
+        challenge = self.get_object()
+        entry, _ = ChallengeParticipant.objects.get_or_create(challenge=challenge, member=member)
+        try:
+            delta = int(request.data.get("delta", 1))
+        except (TypeError, ValueError) as exc:
+            raise ValidationError({"delta": "Must be a positive integer."}) from exc
+        if delta < 1:
+            raise ValidationError({"delta": "Must be at least 1."})
+        entry.progress_value += delta
+        entry.completed = entry.progress_value >= challenge.target_value
+        entry.save(update_fields=["progress_value", "completed"])
+        evaluate_member_badges(member)
+        return Response(self.get_serializer(challenge).data)
+
+
+class TrainerReviewViewSet(viewsets.ModelViewSet):
+    serializer_class = TrainerReviewSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        qs = TrainerReview.objects.select_related("member__user", "trainer__user")
+        trainer_id = self.request.query_params.get("trainer")
+        if trainer_id:
+            qs = qs.filter(trainer_id=trainer_id)
+        if self.request.user.role == "trainer":
+            trainer = _related(self.request.user, "trainer_profile")
+            return qs.filter(trainer=trainer) if trainer else qs.none()
+        return qs
+
+    def perform_create(self, serializer):
+        if self.request.user.role != "member":
+            raise PermissionDenied("Only members can submit trainer ratings.")
+        member = _related(self.request.user, "member_profile")
+        if member is None:
+            raise PermissionDenied("No member profile found.")
+        trainer = serializer.validated_data["trainer"]
+        existing = TrainerReview.objects.filter(member=member, trainer=trainer).first()
+        if existing is not None:
+            for field in ("rating", "communication_score", "punctuality_score", "knowledge_score", "feedback"):
+                if field in serializer.validated_data:
+                    setattr(existing, field, serializer.validated_data[field])
+            existing.save()
+            serializer.instance = existing
+            return
+        serializer.save(member=member)
+
+
+class ProgressPhotoViewSet(viewsets.ModelViewSet):
+    serializer_class = ProgressPhotoSerializer
+    permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def get_queryset(self):
+        qs = ProgressPhoto.objects.select_related("member__user").order_by("-taken_at", "-id")
+        user = self.request.user
+        if user.role == "member":
+            return qs.filter(member__user=user)
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            return qs.filter(member__assigned_trainer=trainer) if trainer else qs.none()
+        member_id = self.request.query_params.get("member")
+        return qs.filter(member_id=member_id) if member_id else qs
+
+    def perform_create(self, serializer):
+        if self.request.user.role != "member":
+            raise PermissionDenied("Members upload their own progress photos.")
+        member = _related(self.request.user, "member_profile")
+        if member is None:
+            raise PermissionDenied("No member profile found.")
+        serializer.save(member=member)
+
+    def perform_destroy(self, instance):
+        if self.request.user.role == "member" and instance.member.user_id != self.request.user.id:
+            raise PermissionDenied("You can only delete your own photos.")
+        instance.delete()
+
+
+class MemberGoalViewSet(viewsets.ModelViewSet):
+    serializer_class = MemberGoalSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        qs = MemberGoal.objects.select_related("member__user")
+        user = self.request.user
+        if user.role == "member":
+            return qs.filter(member__user=user)
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            return qs.filter(member__assigned_trainer=trainer) if trainer else qs.none()
+        return qs
+
+    def perform_create(self, serializer):
+        if self.request.user.role != "member":
+            raise PermissionDenied("Members create their own personal goals.")
+        member = _related(self.request.user, "member_profile")
+        goal = serializer.save(member=member)
+        if goal.status == "completed":
+            goal.completed_at = timezone.now()
+            goal.save(update_fields=["completed_at"])
+            evaluate_member_badges(member)
+
+    def perform_update(self, serializer):
+        if self.request.user.role == "member" and serializer.instance.member.user_id != self.request.user.id:
+            raise PermissionDenied("You can only update your own goals.")
+        goal = serializer.save()
+        if goal.status == "completed" and goal.completed_at is None:
+            goal.completed_at = timezone.now()
+            goal.save(update_fields=["completed_at"])
+            evaluate_member_badges(goal.member)
+
+    def perform_destroy(self, instance):
+        if self.request.user.role == "member" and instance.member.user_id != self.request.user.id:
+            raise PermissionDenied("You can only delete your own goals.")
+        instance.delete()

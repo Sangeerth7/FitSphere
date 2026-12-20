@@ -110,6 +110,43 @@ class _SessionsScreenState extends State<SessionsScreen>
     }
   }
 
+  Future<void> _joinWaitlist(Map<String, dynamic> session) async {
+    setState(() {
+      _error = null;
+      _message = null;
+    });
+    try {
+      final res = await ApiClient.instance.dio.post('sessions/${session['id']}/join-waitlist/');
+      final data = Map<String, dynamic>.from(res.data as Map);
+      if (!mounted) return;
+      setState(() {
+        _message = data['status'] == 'booked'
+            ? 'Spot opened! Booked "${session['title']}".'
+            : 'Added to waitlist for "${session['title']}".';
+      });
+      await _loadData();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = errorText(e, 'Could not join waitlist.'));
+    }
+  }
+
+  Future<void> _leaveWaitlist(Map<String, dynamic> session) async {
+    setState(() {
+      _error = null;
+      _message = null;
+    });
+    try {
+      await ApiClient.instance.dio.post('sessions/${session['id']}/leave-waitlist/');
+      if (!mounted) return;
+      setState(() => _message = 'Left waitlist for "${session['title']}".');
+      await _loadData();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = errorText(e, 'Could not leave waitlist.'));
+    }
+  }
+
   Future<void> _cancelByBookingId(Map<String, dynamic> booking) async {
     try {
       await ApiClient.instance.dio.post('bookings/${booking['id']}/cancel/');
@@ -512,7 +549,7 @@ class _SessionsScreenState extends State<SessionsScreen>
                                         ),
                                         const Spacer(),
                                         Text(
-                                          '$seatsLeft / $capacity left',
+                                          '$seatsLeft / $capacity left${((s['waitlist_count'] ?? 0) > 0) ? ' · ${s['waitlist_count']} wait' : ''}',
                                           style: TextStyle(
                                             fontSize: 12,
                                             fontWeight: FontWeight.w800,
@@ -564,20 +601,29 @@ class _SessionsScreenState extends State<SessionsScreen>
                                       ),
                                     const SizedBox(height: 12),
                                     if (widget.role == 'member' && isScheduled)
-                                      booked
+                                      s['my_booking_status'] == 'waitlisted'
                                           ? OutlinedButton.icon(
-                                              onPressed: () => _cancelSessionBooking(s),
-                                              icon: const Icon(Icons.close, size: 17),
-                                              label: const Text('Cancel My Booking'),
+                                              onPressed: () => _leaveWaitlist(s),
+                                              icon: const Icon(Icons.hourglass_bottom, size: 17),
+                                              label: Text('Waitlist #${s['my_waitlist_position'] ?? 1} · Leave'),
                                             )
-                                          : ElevatedButton.icon(
-                                              onPressed:
-                                                  seatsLeft <= 0 ? null : () => _bookSession(s),
-                                              icon: const Icon(Icons.event_available, size: 17),
-                                              label: Text(
-                                                seatsLeft <= 0 ? 'Session Full' : 'Book Slot',
-                                              ),
-                                            ),
+                                          : booked
+                                              ? OutlinedButton.icon(
+                                                  onPressed: () => _cancelSessionBooking(s),
+                                                  icon: const Icon(Icons.close, size: 17),
+                                                  label: const Text('Cancel My Booking'),
+                                                )
+                                              : seatsLeft <= 0
+                                                  ? OutlinedButton.icon(
+                                                      onPressed: () => _joinWaitlist(s),
+                                                      icon: const Icon(Icons.playlist_add, size: 17),
+                                                      label: const Text('Join Waitlist'),
+                                                    )
+                                                  : ElevatedButton.icon(
+                                                      onPressed: () => _bookSession(s),
+                                                      icon: const Icon(Icons.event_available, size: 17),
+                                                      label: const Text('Book Slot'),
+                                                    ),
                                     if (_canManage && isScheduled)
                                       Align(
                                         alignment: Alignment.centerRight,

@@ -6,6 +6,7 @@ from django.contrib.auth import authenticate
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.tokens import default_token_generator
 from django.db import transaction
+from django.db.models import Avg, Count
 from django.utils import timezone
 from django.utils.encoding import force_str
 from django.utils.http import urlsafe_base64_decode
@@ -14,6 +15,8 @@ from rest_framework import serializers
 from .models import (
     Announcement,
     Attendance,
+    BadgeDefinition,
+    ChallengeParticipant,
     CoachAdjustment,
     CoachMessage,
     DietMeal,
@@ -22,16 +25,21 @@ from .models import (
     Exercise,
     Expense,
     FoodItem,
+    GymChallenge,
     GymSession,
     MealLog,
     Member,
+    MemberBadge,
+    MemberGoal,
     MembershipEnrollment,
     MembershipPlan,
     Notification,
     Payment,
     ProgressLog,
+    ProgressPhoto,
     SessionBooking,
     Trainer,
+    TrainerReview,
     User,
     WeeklyCoachSummary,
     WorkoutPlan,
@@ -321,6 +329,9 @@ class TrainerSerializer(serializers.ModelSerializer):
         data["username"] = instance.user.username
         data["email"] = instance.user.email
         data["phone"] = instance.user.phone or ""
+        agg = instance.reviews.aggregate(avg=Avg("rating"), count=Count("id"))
+        data["average_rating"] = round(float(agg["avg"]), 2) if agg["avg"] is not None else None
+        data["rating_count"] = agg["count"] or 0
         request = self.context.get("request")
         user = getattr(request, "user", None)
         if not (user and user.is_authenticated and user.role == "admin"):
@@ -827,8 +838,10 @@ class GymSessionSerializer(serializers.ModelSerializer):
     trainer_name = serializers.CharField(source="trainer.user.username", read_only=True)
     booked_count = serializers.IntegerField(read_only=True)
     seats_left = serializers.IntegerField(read_only=True)
+    waitlist_count = serializers.SerializerMethodField()
     my_booking_id = serializers.SerializerMethodField()
     my_booking_status = serializers.SerializerMethodField()
+    my_waitlist_position = serializers.SerializerMethodField()
 
     class Meta:
         model = GymSession
@@ -845,11 +858,13 @@ class GymSessionSerializer(serializers.ModelSerializer):
             "capacity",
             "booked_count",
             "seats_left",
+            "waitlist_count",
             "location",
             "description",
             "status",
             "my_booking_id",
             "my_booking_status",
+            "my_waitlist_position",
             "created_at",
             "updated_at",
         ]
@@ -865,13 +880,23 @@ class GymSessionSerializer(serializers.ModelSerializer):
             return None
         return instance.bookings.filter(member=profile).first()
 
+    def get_waitlist_count(self, instance):
+        return instance.bookings.filter(status="waitlisted").count()
+
     def get_my_booking_id(self, instance):
         booking = self._my_booking(instance)
-        return booking.id if booking and booking.status in ("booked", "attended") else None
+        return booking.id if booking and booking.status in ("booked", "attended", "waitlisted") else None
 
     def get_my_booking_status(self, instance):
         booking = self._my_booking(instance)
         return booking.status if booking else None
+
+    def get_my_waitlist_position(self, instance):
+        booking = self._my_booking(instance)
+        if not booking or booking.status != "waitlisted":
+            return None
+        ahead = instance.bookings.filter(status="waitlisted", booked_at__lt=booking.booked_at).count()
+        return ahead + 1
 
     def validate(self, attrs):
         start = attrs.get("start_time", getattr(self.instance, "start_time", None))
@@ -1147,3 +1172,141 @@ class ExpenseSerializer(serializers.ModelSerializer):
             "created_at",
         ]
         read_only_fields = ["recorded_by", "created_at"]
+
+
+class BadgeDefinitionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = BadgeDefinition
+        fields = ["id", "slug", "title", "description", "icon", "threshold"]
+
+
+class MemberBadgeSerializer(serializers.ModelSerializer):
+    slug = serializers.CharField(source="badge.slug", read_only=True)
+    title = serializers.CharField(source="badge.title", read_only=True)
+    description = serializers.CharField(source="badge.description", read_only=True)
+    icon = serializers.CharField(source="badge.icon", read_only=True)
+
+    class Meta:
+        model = MemberBadge
+        fields = ["id", "badge", "slug", "title", "description", "icon", "earned_at"]
+
+
+class GymChallengeSerializer(serializers.ModelSerializer):
+    created_by_name = serializers.CharField(source="created_by.username", read_only=True, default="")
+    participants_count = serializers.SerializerMethodField()
+    joined = serializers.SerializerMethodField()
+    my_progress = serializers.SerializerMethodField()
+    completed = serializers.SerializerMethodField()
+
+    class Meta:
+        model = GymChallenge
+        fields = [
+            "id",
+            "title",
+            "description",
+            "metric",
+            "target_value",
+            "start_date",
+            "end_date",
+            "is_active",
+            "created_by",
+            "created_by_name",
+            "participants_count",
+            "joined",
+            "my_progress",
+            "completed",
+            "created_at",
+        ]
+        read_only_fields = ["created_by", "created_at"]
+
+    def _entry(self, instance):
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if not user or not user.is_authenticated or user.role != "member":
+            return None
+        profile = getattr(user, "member_profile", None)
+        if profile is None:
+            return None
+        return instance.participants.filter(member=profile).first()
+
+    def get_participants_count(self, instance):
+        return instance.participants.count()
+
+    def get_joined(self, instance):
+        return self._entry(instance) is not None
+
+    def get_my_progress(self, instance):
+        entry = self._entry(instance)
+        return entry.progress_value if entry else 0
+
+    def get_completed(self, instance):
+        entry = self._entry(instance)
+        return entry.completed if entry else False
+
+
+class TrainerReviewSerializer(serializers.ModelSerializer):
+    member_name = serializers.CharField(source="member.user.username", read_only=True)
+    trainer_name = serializers.CharField(source="trainer.user.username", read_only=True)
+
+    class Meta:
+        model = TrainerReview
+        fields = [
+            "id",
+            "member",
+            "member_name",
+            "trainer",
+            "trainer_name",
+            "rating",
+            "communication_score",
+            "punctuality_score",
+            "knowledge_score",
+            "feedback",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["member", "created_at", "updated_at"]
+
+    def validate(self, attrs):
+        for field in ("rating", "communication_score", "punctuality_score", "knowledge_score"):
+            if field in attrs and not (1 <= int(attrs[field]) <= 5):
+                raise serializers.ValidationError({field: "Score must be between 1 and 5."})
+        return attrs
+
+
+class ProgressPhotoSerializer(serializers.ModelSerializer):
+    member_name = serializers.CharField(source="member.user.username", read_only=True)
+    image_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ProgressPhoto
+        fields = ["id", "member", "member_name", "image", "image_url", "caption", "taken_at", "created_at"]
+        read_only_fields = ["member", "created_at"]
+
+    def get_image_url(self, instance):
+        if not instance.image:
+            return ""
+        request = self.context.get("request")
+        url = instance.image.url
+        return request.build_absolute_uri(url) if request else url
+
+
+class MemberGoalSerializer(serializers.ModelSerializer):
+    member_name = serializers.CharField(source="member.user.username", read_only=True)
+
+    class Meta:
+        model = MemberGoal
+        fields = [
+            "id",
+            "member",
+            "member_name",
+            "title",
+            "goal_type",
+            "current_value",
+            "target_value",
+            "unit",
+            "target_date",
+            "status",
+            "completed_at",
+            "created_at",
+        ]
+        read_only_fields = ["member", "completed_at", "created_at"]

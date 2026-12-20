@@ -28,6 +28,7 @@ const adminNav = [
   { label: "Sessions & Classes", path: "/sessions", icon: FiCalendar, group: "operations" },
   { label: "Reports & CSV", path: "/reports", icon: FiBarChart2, group: "operations" },
   { label: "Churn & Birthdays", path: "/retention", icon: FiTrendingUp, group: "operations" },
+  { label: "Challenges & Reviews", path: "/engagement", icon: FiHeart, group: "operations" },
   { label: "Notifications", path: "/notifications", icon: FiBell, group: "operations" },
 ];
 
@@ -39,6 +40,7 @@ const trainerNav = [
   { label: "Attendance", path: "/trainer/attendance", icon: FiCalendar, group: "portal" },
   { label: "Sessions & PT", path: "/trainer/sessions", icon: FiCalendar, group: "portal" },
   { label: "Coach Chat", path: "/trainer/chat", icon: FiMessageSquare, group: "account" },
+  { label: "Challenges & Ratings", path: "/trainer/engagement", icon: FiHeart, group: "account" },
   { label: "Notifications", path: "/trainer/notifications", icon: FiBell, group: "account" },
   { label: "Profile", path: "/trainer/profile", icon: FiUser, group: "account" },
 ];
@@ -52,6 +54,7 @@ const memberNav = [
   { label: "Classes & PT", path: "/member/sessions", icon: FiCalendar, group: "portal" },
   { label: "Coach Chat", path: "/member/chat", icon: FiMessageSquare, group: "portal" },
   { label: "My Progress", path: "/member/progress", icon: FiTrendingUp, group: "portal" },
+  { label: "Badges & Challenges", path: "/member/engagement", icon: FiHeart, group: "portal" },
   { label: "Notifications", path: "/member/notifications", icon: FiBell, group: "account" },
   { label: "Profile", path: "/member/profile", icon: FiUser, group: "account" },
 ];

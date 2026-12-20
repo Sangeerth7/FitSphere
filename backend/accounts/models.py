@@ -700,6 +700,7 @@ class GymSession(models.Model):
 class SessionBooking(models.Model):
     STATUS_CHOICES = [
         ("booked", "Booked"),
+        ("waitlisted", "Waitlisted"),
         ("attended", "Attended"),
         ("cancelled", "Cancelled"),
         ("no_show", "No Show"),
@@ -988,4 +989,161 @@ class Expense(models.Model):
 
     def __str__(self):
         return f"{self.title} (₹{self.amount})"
+
+
+class BadgeDefinition(models.Model):
+    slug = models.SlugField(max_length=60, unique=True)
+    title = models.CharField(max_length=80)
+    description = models.CharField(max_length=200)
+    icon = models.CharField(max_length=40, default="award")
+    threshold = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        ordering = ["threshold", "id"]
+
+    def __str__(self):
+        return self.title
+
+
+class MemberBadge(models.Model):
+    member = models.ForeignKey(
+        Member,
+        on_delete=models.CASCADE,
+        related_name="earned_badges",
+    )
+    badge = models.ForeignKey(
+        BadgeDefinition,
+        on_delete=models.CASCADE,
+        related_name="awards",
+    )
+    earned_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-earned_at", "-id"]
+        unique_together = ("member", "badge")
+
+    def __str__(self):
+        return f"{self.member.user.username}: {self.badge.title}"
+
+
+class GymChallenge(models.Model):
+    METRIC_CHOICES = [
+        ("attendance", "Check-In Visits"),
+        ("workouts", "Workout Sessions"),
+        ("custom", "Custom Goal"),
+    ]
+
+    title = models.CharField(max_length=120)
+    description = models.TextField(blank=True, default="")
+    metric = models.CharField(max_length=24, choices=METRIC_CHOICES, default="attendance")
+    target_value = models.PositiveIntegerField(default=12, validators=[MinValueValidator(1)])
+    start_date = models.DateField(default=timezone.localdate)
+    end_date = models.DateField()
+    is_active = models.BooleanField(default=True)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_challenges",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-start_date", "-id"]
+
+    def __str__(self):
+        return self.title
+
+
+class ChallengeParticipant(models.Model):
+    challenge = models.ForeignKey(
+        GymChallenge,
+        on_delete=models.CASCADE,
+        related_name="participants",
+    )
+    member = models.ForeignKey(
+        Member,
+        on_delete=models.CASCADE,
+        related_name="challenge_entries",
+    )
+    progress_value = models.PositiveIntegerField(default=0)
+    completed = models.BooleanField(default=False)
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-progress_value", "joined_at"]
+        unique_together = ("challenge", "member")
+
+
+class TrainerReview(models.Model):
+    member = models.ForeignKey(
+        Member,
+        on_delete=models.CASCADE,
+        related_name="trainer_reviews",
+    )
+    trainer = models.ForeignKey(
+        Trainer,
+        on_delete=models.CASCADE,
+        related_name="reviews",
+    )
+    rating = models.PositiveSmallIntegerField(default=5)
+    communication_score = models.PositiveSmallIntegerField(default=5)
+    punctuality_score = models.PositiveSmallIntegerField(default=5)
+    knowledge_score = models.PositiveSmallIntegerField(default=5)
+    feedback = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at", "-id"]
+        unique_together = ("member", "trainer")
+
+
+class ProgressPhoto(models.Model):
+    member = models.ForeignKey(
+        Member,
+        on_delete=models.CASCADE,
+        related_name="progress_photos",
+    )
+    image = models.ImageField(upload_to="progress_photos/%Y/%m/")
+    caption = models.CharField(max_length=160, blank=True, default="")
+    taken_at = models.DateField(default=timezone.localdate)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-taken_at", "-id"]
+
+
+class MemberGoal(models.Model):
+    GOAL_TYPE_CHOICES = [
+        ("weight", "Target Weight"),
+        ("body_fat", "Body Fat %"),
+        ("strength", "Strength PR"),
+        ("attendance", "Monthly Visits"),
+        ("custom", "Custom Goal"),
+    ]
+    STATUS_CHOICES = [
+        ("active", "Active"),
+        ("completed", "Completed"),
+        ("missed", "Missed"),
+    ]
+
+    member = models.ForeignKey(
+        Member,
+        on_delete=models.CASCADE,
+        related_name="goals",
+    )
+    title = models.CharField(max_length=120)
+    goal_type = models.CharField(max_length=20, choices=GOAL_TYPE_CHOICES, default="custom")
+    current_value = models.DecimalField(max_digits=7, decimal_places=2, default=Decimal("0.00"))
+    target_value = models.DecimalField(max_digits=7, decimal_places=2)
+    unit = models.CharField(max_length=20, default="kg")
+    target_date = models.DateField()
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="active")
+    completed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["target_date", "-id"]
 

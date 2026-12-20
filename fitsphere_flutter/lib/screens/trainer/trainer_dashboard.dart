@@ -7,6 +7,7 @@ import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
 import '../../widgets/wellness_charts.dart';
 import '../shared/coach_chat_screen.dart';
+import '../shared/engagement_screen.dart';
 import '../shared/qr_kiosk_scanner.dart';
 import '../shared/sessions_screen.dart';
 import 'trainer_attendance.dart';
@@ -421,6 +422,36 @@ class _TrainerDashboardScreenState extends State<TrainerDashboardScreen> {
                 ),
                 subtitle: const Text(
                   'Generate rule-based/Ollama plans or build day splits',
+                  style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+                ),
+                trailing: const Icon(Icons.chevron_right),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Card(
+              child: ListTile(
+                onTap: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const EngagementScreen(role: 'trainer'),
+                    ),
+                  );
+                  if (mounted) _loadData();
+                },
+                leading: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.coralLight,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(Icons.emoji_events_outlined, color: AppColors.coralDark),
+                ),
+                title: const Text(
+                  'Challenges & My Coach Ratings',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: const Text(
+                  'Launch gym-wide challenges and view client survey ratings',
                   style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
                 ),
                 trailing: const Icon(Icons.chevron_right),

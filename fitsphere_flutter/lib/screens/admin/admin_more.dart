@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme.dart';
 import '../../services/auth_storage.dart';
 import '../../widgets/common.dart';
+import '../shared/engagement_screen.dart';
 import '../shared/notifications_screen.dart';
 import '../shared/qr_kiosk_scanner.dart';
 import '../shared/sessions_screen.dart';
@@ -73,6 +74,13 @@ class AdminMoreScreen extends StatelessWidget {
                 title: const Text('Reports & CSV Exports'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => _open(context, const AdminReportsScreen()),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.emoji_events_outlined, color: AppColors.amber),
+                title: const Text('Challenges & Trainer Ratings'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _open(context, const EngagementScreen(role: 'admin')),
               ),
               const Divider(height: 1),
               ListTile(

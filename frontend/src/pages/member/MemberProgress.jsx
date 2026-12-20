@@ -2,8 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   FiActivity,
   FiCalendar,
+  FiCamera,
+  FiCheck,
   FiEdit2,
   FiPlus,
+  FiTarget,
   FiTrash2,
   FiTrendingUp,
   FiUsers,
@@ -17,6 +20,7 @@ import Button from "../../components/ui/Button";
 import Modal from "../../components/ui/Modal";
 import { Field } from "../../components/ui/Field";
 import api from "../../services/api";
+import { fetchAll } from "../../services/lists";
 import { errorText, formatDate, titleCase } from "../../utils/response";
 
 const RANGE_OPTIONS = [
@@ -232,17 +236,34 @@ export default function MemberProgress() {
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(() => emptyLog(null));
   const [saving, setSaving] = useState(false);
+  const [goals, setGoals] = useState([]);
+  const [photos, setPhotos] = useState([]);
+  const [goalOpen, setGoalOpen] = useState(false);
+  const [goalForm, setGoalForm] = useState(() => ({
+    title: "",
+    goal_type: "weight",
+    current_value: "",
+    target_value: "",
+    unit: "kg",
+    target_date: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
+  }));
+  const [photoCaption, setPhotoCaption] = useState("");
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
   const loadData = useCallback(async (selectedRange = range) => {
     setError("");
     try {
       const params = selectedRange === "all" ? {} : { days: selectedRange };
-      const [{ data: meData }, { data: progData }] = await Promise.all([
+      const [{ data: meData }, { data: progData }, goalRows, photoRows] = await Promise.all([
         api.get("me/"),
         api.get("progress/summary/", { params }),
+        fetchAll("goals/").catch(() => []),
+        fetchAll("progress-photos/").catch(() => []),
       ]);
       setProfile(meData);
       setSummary(progData);
+      setGoals(goalRows);
+      setPhotos(photoRows);
     } catch (err) {
       setError(errorText(err, "Progress data could not be loaded."));
     } finally {
@@ -256,11 +277,15 @@ export default function MemberProgress() {
     Promise.all([
       api.get("me/"),
       api.get("progress/summary/", { params }),
+      fetchAll("goals/").catch(() => []),
+      fetchAll("progress-photos/").catch(() => []),
     ])
-      .then(([{ data: meData }, { data: progData }]) => {
+      .then(([{ data: meData }, { data: progData }, goalRows, photoRows]) => {
         if (!active) return;
         setProfile(meData);
         setSummary(progData);
+        setGoals(goalRows);
+        setPhotos(photoRows);
         setError("");
       })
       .catch((err) => {
@@ -347,6 +372,70 @@ export default function MemberProgress() {
       await loadData(range);
     } catch (err) {
       setError(errorText(err, "Could not delete entry."));
+    }
+  };
+
+  const handleSaveGoal = async (e) => {
+    e.preventDefault();
+    setError("");
+    setSuccess("");
+    try {
+      await api.post("goals/", {
+        ...goalForm,
+        current_value: Number(goalForm.current_value || 0),
+        target_value: Number(goalForm.target_value),
+      });
+      setGoalOpen(false);
+      setGoalForm((p) => ({ ...p, title: "", current_value: "", target_value: "" }));
+      setSuccess("Goal added!");
+      await loadData(range);
+    } catch (err) {
+      setError(errorText(err, "Could not save goal."));
+    }
+  };
+
+  const toggleGoalComplete = async (g) => {
+    try {
+      await api.patch(`goals/${g.id}/`, {
+        status: g.status === "completed" ? "active" : "completed",
+      });
+      await loadData(range);
+    } catch (err) {
+      setError(errorText(err, "Could not update goal."));
+    }
+  };
+
+  const handlePhotoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingPhoto(true);
+    setError("");
+    setSuccess("");
+    try {
+      const fd = new FormData();
+      fd.append("image", file);
+      if (photoCaption.trim()) fd.append("caption", photoCaption.trim());
+      await api.post("progress-photos/", fd, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      setPhotoCaption("");
+      setSuccess("Progress photo uploaded!");
+      await loadData(range);
+    } catch (err) {
+      setError(errorText(err, "Could not upload photo."));
+    } finally {
+      setUploadingPhoto(false);
+      e.target.value = "";
+    }
+  };
+
+  const deletePhoto = async (id) => {
+    try {
+      await api.delete(`progress-photos/${id}/`);
+      setSuccess("Progress photo deleted.");
+      await loadData(range);
+    } catch (err) {
+      setError(errorText(err, "Could not delete photo."));
     }
   };
 
@@ -598,6 +687,112 @@ export default function MemberProgress() {
           )}
         </div>
       </div>
+
+      {/* Goals & Progress Photos */}
+      <div className="grid gap-5 lg:grid-cols-2">
+        <div className="space-y-3 rounded-3xl border border-[#e6ece8] bg-white p-6 shadow-sm">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#2a9d8f]">Targets</p>
+              <h2 className="mt-1 flex items-center gap-2 font-display text-lg font-bold text-[#162623]">
+                <FiTarget size={16} /> Goals &amp; Target Dates
+              </h2>
+            </div>
+            <Button type="button" size="sm" onClick={() => setGoalOpen(true)}>
+              <FiPlus size={14} /> Add Goal
+            </Button>
+          </div>
+          {goals.length === 0 ? (
+            <p className="text-sm text-[#5e716d]">Set weight, strength, or visit milestones with a target date.</p>
+          ) : (
+            <div className="space-y-2">
+              {goals.map((g) => (
+                <div key={g.id} className="flex items-center justify-between gap-2 rounded-2xl border border-[#eef2ef] bg-[#fbf9f6] p-3.5">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <p className="font-display text-sm font-bold text-[#162623]">{g.title}</p>
+                      <Badge variant={g.status === "completed" ? "green" : "amber"}>{titleCase(g.status)}</Badge>
+                    </div>
+                    <p className="text-xs text-[#5e716d]">
+                      {g.current_value} / {g.target_value} {g.unit} · Target {formatDate(g.target_date)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => toggleGoalComplete(g)}
+                    className="rounded-lg border border-[#dce6e2] bg-white px-2.5 py-1 text-xs font-bold text-[#1d6e64] hover:bg-[#e3f4f1]"
+                  >
+                    <FiCheck size={13} className="inline mr-1" />
+                    {g.status === "completed" ? "Reopen" : "Complete"}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-3 rounded-3xl border border-[#e6ece8] bg-white p-6 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#c8563a]">Visual Check-Ins</p>
+              <h2 className="mt-1 flex items-center gap-2 font-display text-lg font-bold text-[#162623]">
+                <FiCamera size={16} /> Progress Photos ({photos.length})
+              </h2>
+            </div>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#2a9d8f] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#21867a]">
+              <FiCamera size={13} /> {uploadingPhoto ? "Uploading..." : "Upload Photo"}
+              <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" disabled={uploadingPhoto} />
+            </label>
+          </div>
+          <Field
+            label="Photo caption (optional)"
+            value={photoCaption}
+            onChange={(e) => setPhotoCaption(e.target.value)}
+            placeholder="Week 4 check-in"
+          />
+          {photos.length === 0 ? (
+            <p className="text-sm text-[#5e716d]">Upload physique check-in photos over time.</p>
+          ) : (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {photos.map((ph) => (
+                <div key={ph.id} className="group relative overflow-hidden rounded-2xl border border-[#e6ece8] bg-[#fbf9f6]">
+                  <img src={ph.image_url} alt={ph.caption || "Progress"} className="h-32 w-full object-cover" />
+                  <div className="p-2 text-[11px]">
+                    <p className="truncate font-semibold text-[#162623]">{ph.caption || formatDate(ph.taken_at)}</p>
+                    <p className="text-[#7a8b87]">{formatDate(ph.taken_at)}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => deletePhoto(ph.id)}
+                    className="absolute right-1.5 top-1.5 rounded-full bg-white/90 p-1.5 text-rose-600 shadow"
+                    title="Delete photo"
+                  >
+                    <FiTrash2 size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {goalOpen && (
+        <Modal title="New Personal Goal" eyebrow="Progress Target" onClose={() => setGoalOpen(false)} size="sm">
+          <form onSubmit={handleSaveGoal} className="space-y-3">
+            <Field label="Goal Title *" value={goalForm.title} onChange={(e) => setGoalForm((p) => ({ ...p, title: e.target.value }))} required placeholder="Bench 80kg / Reach 72kg" />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Current Value" type="number" step="0.1" value={goalForm.current_value} onChange={(e) => setGoalForm((p) => ({ ...p, current_value: e.target.value }))} />
+              <Field label="Target Value *" type="number" step="0.1" value={goalForm.target_value} onChange={(e) => setGoalForm((p) => ({ ...p, target_value: e.target.value }))} required />
+              <Field label="Unit" value={goalForm.unit} onChange={(e) => setGoalForm((p) => ({ ...p, unit: e.target.value }))} placeholder="kg / % / reps" />
+              <Field label="Target Date *" type="date" value={goalForm.target_date} onChange={(e) => setGoalForm((p) => ({ ...p, target_date: e.target.value }))} required />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="secondary" onClick={() => setGoalOpen(false)}>Cancel</Button>
+              <Button type="submit">Save Goal</Button>
+            </div>
+          </form>
+        </Modal>
+      )}
 
       {logOpen && (
         <Modal

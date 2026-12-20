@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../core/theme.dart';
 import '../../services/api_client.dart';
@@ -48,6 +50,8 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
   String? _message;
   Map<String, dynamic>? _profile;
   Map<String, dynamic>? _summary;
+  List<Map<String, dynamic>> _goals = [];
+  List<Map<String, dynamic>> _photos = [];
   String _selectedRange = 'all';
   String _selectedMetricKey = 'weight';
 
@@ -68,6 +72,8 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
       final results = await Future.wait([
         ApiClient.instance.dio.get('me/'),
         ApiClient.instance.dio.get('progress/summary/', queryParameters: queryParams),
+        ApiClient.instance.fetchAll('goals/').catchError((_) => <Map<String, dynamic>>[]),
+        ApiClient.instance.fetchAll('progress-photos/').catchError((_) => <Map<String, dynamic>>[]),
       ]);
       if (!mounted) return;
       final meData = (results[0] as dynamic).data as Map<String, dynamic>? ?? {};
@@ -75,6 +81,8 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
       setState(() {
         _profile = meData['member'] as Map<String, dynamic>?;
         _summary = progData;
+        _goals = results[2] as List<Map<String, dynamic>>;
+        _photos = results[3] as List<Map<String, dynamic>>;
         _loading = false;
       });
     } catch (e) {
@@ -391,6 +399,129 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = errorText(e, 'Could not delete entry.'));
+    }
+  }
+
+  Future<void> _openGoalSheet() async {
+    final titleCtrl = TextEditingController();
+    final curCtrl = TextEditingController(text: (_profile?['weight'] ?? '').toString());
+    final targetCtrl = TextEditingController();
+    final unitCtrl = TextEditingController(text: 'kg');
+    final dateCtrl = TextEditingController(
+      text: DateTime.now().add(const Duration(days: 30)).toIso8601String().split('T').first,
+    );
+    var saving = false;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('New Goal & Target Date', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 10),
+              TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Goal Title *')),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(child: TextField(controller: curCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Current'))),
+                  const SizedBox(width: 8),
+                  Expanded(child: TextField(controller: targetCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Target *'))),
+                  const SizedBox(width: 8),
+                  Expanded(child: TextField(controller: unitCtrl, decoration: const InputDecoration(labelText: 'Unit'))),
+                ],
+              ),
+              const SizedBox(height: 8),
+              TextField(controller: dateCtrl, decoration: const InputDecoration(labelText: 'Target Date (YYYY-MM-DD)')),
+              const SizedBox(height: 14),
+              ElevatedButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        final tVal = double.tryParse(targetCtrl.text.trim());
+                        if (titleCtrl.text.trim().isEmpty || tVal == null) return;
+                        setSheetState(() => saving = true);
+                        try {
+                          await ApiClient.instance.dio.post(
+                            'goals/',
+                            data: {
+                              'title': titleCtrl.text.trim(),
+                              'current_value': double.tryParse(curCtrl.text.trim()) ?? 0,
+                              'target_value': tVal,
+                              'unit': unitCtrl.text.trim().isEmpty ? 'kg' : unitCtrl.text.trim(),
+                              'target_date': dateCtrl.text.trim(),
+                            },
+                          );
+                          if (!ctx.mounted) return;
+                          Navigator.pop(ctx);
+                          if (!mounted) return;
+                          setState(() => _message = 'Goal saved!');
+                          await _loadData();
+                        } catch (_) {
+                          setSheetState(() => saving = false);
+                        }
+                      },
+                child: Text(saving ? 'Saving...' : 'Save Goal'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    titleCtrl.dispose();
+    curCtrl.dispose();
+    targetCtrl.dispose();
+    unitCtrl.dispose();
+    dateCtrl.dispose();
+  }
+
+  Future<void> _toggleGoalComplete(Map<String, dynamic> g) async {
+    try {
+      final next = g['status'] == 'completed' ? 'active' : 'completed';
+      await ApiClient.instance.dio.patch('goals/${g['id']}/', data: {'status': next});
+      await _loadData();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = errorText(e, 'Could not update goal.'));
+    }
+  }
+
+  Future<void> _pickAndUploadPhoto() async {
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
+      if (picked == null) return;
+      final formData = FormData.fromMap({
+        'image': await MultipartFile.fromFile(picked.path, filename: picked.name),
+        'caption': 'Progress photo',
+      });
+      await ApiClient.instance.dio.post('progress-photos/', data: formData);
+      if (!mounted) return;
+      setState(() => _message = 'Progress photo uploaded!');
+      await _loadData();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = errorText(e, 'Could not upload photo.'));
+    }
+  }
+
+  Future<void> _deletePhoto(int id) async {
+    try {
+      await ApiClient.instance.dio.delete('progress-photos/$id/');
+      if (!mounted) return;
+      setState(() => _message = 'Photo deleted.');
+      await _loadData();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = errorText(e, 'Could not delete photo.'));
     }
   }
 
@@ -880,6 +1011,108 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
                     ),
                   );
                 }),
+              const SizedBox(height: 18),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Goals & Target Dates',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.text),
+                  ),
+                  TextButton.icon(
+                    onPressed: _openGoalSheet,
+                    icon: const Icon(Icons.add, size: 17),
+                    label: const Text('Add Goal'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              if (_goals.isEmpty)
+                const EmptyCard(
+                  icon: Icons.flag_outlined,
+                  title: 'No Goals Yet',
+                  description: 'Add weight, strength, or visit targets with target dates.',
+                )
+              else
+                ..._goals.map((g) {
+                  final done = g['status'] == 'completed';
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Card(
+                      child: ListTile(
+                        title: Text((g['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+                        subtitle: Text('${g['current_value']} / ${g['target_value']} ${g['unit']} · Target ${formatDate(g['target_date']?.toString())}'),
+                        trailing: TextButton(
+                          onPressed: () => _toggleGoalComplete(g),
+                          child: Text(done ? 'Done' : 'Complete'),
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+              const SizedBox(height: 18),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Progress Photos (${_photos.length})',
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.text),
+                  ),
+                  TextButton.icon(
+                    onPressed: _pickAndUploadPhoto,
+                    icon: const Icon(Icons.add_a_photo_outlined, size: 17),
+                    label: const Text('Upload'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (_photos.isEmpty)
+                const EmptyCard(
+                  icon: Icons.photo_camera_outlined,
+                  title: 'No Progress Photos',
+                  description: 'Tap Upload above to save visual check-in photos.',
+                )
+              else
+                GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: _photos.length,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    crossAxisSpacing: 10,
+                    mainAxisSpacing: 10,
+                    childAspectRatio: 0.9,
+                  ),
+                  itemBuilder: (_, idx) {
+                    final ph = _photos[idx];
+                    return Card(
+                      clipBehavior: Clip.antiAlias,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Image.network(
+                            (ph['image_url'] ?? '').toString(),
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => const Center(child: Icon(Icons.broken_image)),
+                          ),
+                          Positioned(
+                            right: 4,
+                            top: 4,
+                            child: CircleAvatar(
+                              radius: 15,
+                              backgroundColor: Colors.white,
+                              child: IconButton(
+                                padding: EdgeInsets.zero,
+                                icon: const Icon(Icons.delete_outline, size: 16, color: AppColors.rose),
+                                onPressed: () => _deletePhoto(ph['id'] as int),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
             ],
           ],
         ),

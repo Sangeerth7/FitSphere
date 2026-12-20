@@ -7,6 +7,7 @@ import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
 import '../../widgets/wellness_charts.dart';
 import '../shared/coach_chat_screen.dart';
+import '../shared/engagement_screen.dart';
 import '../shared/sessions_screen.dart';
 import 'member_attendance.dart';
 import 'member_membership.dart';
@@ -371,6 +372,15 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
               title: 'Body Progress & Weight Chart',
               subtitle: 'Log measurements, calculate BMI & view trend chart',
               onTap: () => _pushAndRefresh(const MemberProgressScreen()),
+            ),
+            const SizedBox(height: 10),
+            _QuickLinkTile(
+              icon: Icons.emoji_events_outlined,
+              color: AppColors.coralDark,
+              bg: AppColors.coralLight,
+              title: 'Badges, Challenges & Coach Survey',
+              subtitle: 'Unlock milestones, join club challenges & rate trainers',
+              onTap: () => _pushAndRefresh(const EngagementScreen(role: 'member')),
             ),
             const SizedBox(height: 10),
             _QuickLinkTile(

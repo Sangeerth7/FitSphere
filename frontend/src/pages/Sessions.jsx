@@ -95,6 +95,34 @@ export default function Sessions() {
     }
   };
 
+  const joinWaitlist = async (session) => {
+    setError("");
+    setMessage("");
+    try {
+      const { data } = await api.post(`sessions/${session.id}/join-waitlist/`);
+      setMessage(
+        data.status === "booked"
+          ? `Spot opened! Booked "${session.title}".`
+          : `Added to waitlist for "${session.title}".`,
+      );
+      await loadAll();
+    } catch (err) {
+      setError(errorText(err, "Could not join waitlist."));
+    }
+  };
+
+  const leaveWaitlist = async (session) => {
+    setError("");
+    setMessage("");
+    try {
+      await api.post(`sessions/${session.id}/leave-waitlist/`);
+      setMessage(`Removed from waitlist for "${session.title}".`);
+      await loadAll();
+    } catch (err) {
+      setError(errorText(err, "Could not leave waitlist."));
+    }
+  };
+
   const cancelBookingById = async (booking) => {
     setError("");
     try {
@@ -259,6 +287,7 @@ export default function Sessions() {
                       </div>
                       <span className="text-xs font-bold text-[#2a9d8f]">
                         {s.seats_left} / {s.capacity} left
+                        {Number(s.waitlist_count || 0) > 0 ? ` · ${s.waitlist_count} waitlisted` : ""}
                       </span>
                     </div>
                     <h3 className="text-base font-extrabold text-[#162623]">{s.title}</h3>
@@ -275,13 +304,21 @@ export default function Sessions() {
 
                   <div className="flex flex-wrap gap-2">
                     {role === "member" && isScheduled && (
-                      booked ? (
+                      s.my_booking_status === "waitlisted" ? (
+                        <Button variant="secondary" onClick={() => leaveWaitlist(s)}>
+                          <FiX size={15} /> Waitlist #{s.my_waitlist_position || 1} (Leave)
+                        </Button>
+                      ) : booked ? (
                         <Button variant="secondary" onClick={() => cancelSessionBooking(s)}>
                           <FiX size={15} /> Cancel Booking
                         </Button>
+                      ) : s.seats_left <= 0 ? (
+                        <Button variant="secondary" onClick={() => joinWaitlist(s)}>
+                          <FiPlus size={15} /> Join Waitlist
+                        </Button>
                       ) : (
-                        <Button disabled={s.seats_left <= 0} onClick={() => bookSession(s)}>
-                          <FiCheck size={15} /> {s.seats_left <= 0 ? "Session Full" : "Book Slot"}
+                        <Button onClick={() => bookSession(s)}>
+                          <FiCheck size={15} /> Book Slot
                         </Button>
                       )
                     )}

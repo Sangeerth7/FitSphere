@@ -2,8 +2,11 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 import hashlib
 import hmac
+import io
 import json
 import zoneinfo
+from PIL import Image
+from django.core.files.uploadedfile import SimpleUploadedFile
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -18,20 +21,28 @@ from unittest.mock import patch
 
 from .models import (
 	Attendance,
+	BadgeDefinition,
 	CoachAdjustment,
 	DietMeal,
 	DietPlan,
 	Exercise,
 	Expense,
 	FoodItem,
+	GymChallenge,
+	GymSession,
 	MealLog,
 	Member,
+	MemberBadge,
+	MemberGoal,
 	MembershipEnrollment,
 	MembershipPlan,
 	Notification,
 	Payment,
 	ProgressLog,
+	ProgressPhoto,
+	SessionBooking,
 	Trainer,
+	TrainerReview,
 	WeeklyCoachSummary,
 	WorkoutPlan,
 )
@@ -2368,6 +2379,141 @@ class SubscriptionFreezeAndFinanceTests(TestCase):
 		self.assertEqual(chart_res.data["total_income"], "500.00")
 		self.assertEqual(chart_res.data["total_expense"], "200.00")
 		self.assertEqual(chart_res.data["net_profit"], "300.00")
+
+
+class EngagementTests(TestCase):
+	def setUp(self):
+		self.client = APIClient()
+		self.trainer_user = get_user_model().objects.create_user(
+			username="eng-trainer",
+			password="StrongPassword123!",
+			role="trainer",
+		)
+		self.trainer = Trainer.objects.create(
+			user=self.trainer_user,
+			specialization="HIIT",
+			experience=4,
+			qualification="ACE",
+			salary=32000,
+		)
+		self.m1_user = get_user_model().objects.create_user(
+			username="eng-m1",
+			password="StrongPassword123!",
+			role="member",
+		)
+		self.m2_user = get_user_model().objects.create_user(
+			username="eng-m2",
+			password="StrongPassword123!",
+			role="member",
+		)
+		self.m1 = Member.objects.create(user=self.m1_user, assigned_trainer=self.trainer)
+		self.m2 = Member.objects.create(user=self.m2_user, assigned_trainer=self.trainer)
+		today = timezone.localdate()
+		plan = MembershipPlan.objects.create(name="Eng Plan", price="1000.00", duration_months=1, active=True)
+		for m in (self.m1, self.m2):
+			MembershipEnrollment.objects.create(
+				member=m, plan=plan, start_date=today, end_date=today + timedelta(days=30), status="active"
+			)
+
+	def test_session_waitlist_promotes_on_cancellation(self):
+		today = timezone.localdate()
+		session = GymSession.objects.create(
+			title="Small Group Kettlebell",
+			session_type="group_class",
+			trainer=self.trainer,
+			date=today + timedelta(days=2),
+			start_time="08:00:00",
+			end_time="09:00:00",
+			capacity=1,
+		)
+		self.client.force_authenticate(user=self.m1_user)
+		self.assertEqual(self.client.post(f"/api/accounts/sessions/{session.id}/book/").status_code, 201)
+
+		self.client.force_authenticate(user=self.m2_user)
+		self.assertEqual(self.client.post(f"/api/accounts/sessions/{session.id}/book/").status_code, 400)
+		wait_res = self.client.post(f"/api/accounts/sessions/{session.id}/join-waitlist/")
+		self.assertEqual(wait_res.status_code, 201)
+		self.assertEqual(wait_res.data["status"], "waitlisted")
+
+		self.client.force_authenticate(user=self.m1_user)
+		cancel_res = self.client.post(f"/api/accounts/sessions/{session.id}/cancel-booking/")
+		self.assertEqual(cancel_res.status_code, 200)
+
+		promoted = SessionBooking.objects.get(session=session, member=self.m2)
+		self.assertEqual(promoted.status, "booked")
+		self.assertTrue(Notification.objects.filter(recipient=self.m2_user, title="Waitlist Spot Confirmed!").exists())
+
+	def test_badges_challenges_ratings_goals_and_progress_photos(self):
+		today = timezone.localdate()
+		Attendance.objects.create(member=self.m1, date=today, check_in="07:00:00", status="present")
+
+		self.client.force_authenticate(user=self.trainer_user)
+		ch_res = self.client.post(
+			"/api/accounts/challenges/",
+			{
+				"title": "December 10-Day Push",
+				"metric": "custom",
+				"target_value": 2,
+				"start_date": today.isoformat(),
+				"end_date": (today + timedelta(days=14)).isoformat(),
+			},
+			format="json",
+		)
+		self.assertEqual(ch_res.status_code, 201)
+		cid = ch_res.data["id"]
+
+		self.client.force_authenticate(user=self.m1_user)
+		self.assertEqual(self.client.post(f"/api/accounts/challenges/{cid}/join/").status_code, 200)
+		prog_res = self.client.post(f"/api/accounts/challenges/{cid}/log-progress/", {"delta": 2}, format="json")
+		self.assertTrue(prog_res.data["completed"])
+
+		goal_res = self.client.post(
+			"/api/accounts/goals/",
+			{
+				"title": "Drop to 72 kg",
+				"goal_type": "weight",
+				"current_value": "74.00",
+				"target_value": "72.00",
+				"unit": "kg",
+				"target_date": (today + timedelta(days=30)).isoformat(),
+				"status": "completed",
+			},
+			format="json",
+		)
+		self.assertEqual(goal_res.status_code, 201)
+
+		badges_res = self.client.get("/api/accounts/badges/my/")
+		self.assertEqual(badges_res.status_code, 200)
+		self.assertGreaterEqual(badges_res.data["earned_count"], 3)
+
+		review_res = self.client.post(
+			"/api/accounts/trainer-reviews/",
+			{
+				"trainer": self.trainer.id,
+				"rating": 5,
+				"communication_score": 5,
+				"punctuality_score": 4,
+				"knowledge_score": 5,
+				"feedback": "Super clear form cues!",
+			},
+			format="json",
+		)
+		self.assertEqual(review_res.status_code, 201)
+		t_detail = self.client.get(f"/api/accounts/trainers/{self.trainer.id}/")
+		self.assertEqual(t_detail.data["average_rating"], 5.0)
+		self.assertEqual(t_detail.data["rating_count"], 1)
+
+		img_buf = io.BytesIO()
+		Image.new("RGB", (10, 10), color="teal").save(img_buf, format="PNG")
+		photo_file = SimpleUploadedFile("check.png", img_buf.getvalue(), content_type="image/png")
+		photo_res = self.client.post(
+			"/api/accounts/progress-photos/",
+			{"image": photo_file, "caption": "Week 1 front"},
+			format="multipart",
+		)
+		self.assertEqual(photo_res.status_code, 201)
+		self.assertTrue(photo_res.data["image_url"])
+		self.client.delete(f"/api/accounts/progress-photos/{photo_res.data['id']}/")
 
 
 
