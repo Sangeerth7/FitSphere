@@ -18,15 +18,18 @@ from unittest.mock import patch
 
 from .models import (
 	Attendance,
+	CoachAdjustment,
 	DietMeal,
 	DietPlan,
 	Exercise,
 	Member,
 	MembershipEnrollment,
 	MembershipPlan,
+	Notification,
 	Payment,
 	ProgressLog,
 	Trainer,
+	WeeklyCoachSummary,
 	WorkoutPlan,
 )
 from .services.diet_recommender import (
@@ -1977,6 +1980,143 @@ class TemplatesAndReportsTests(TestCase):
 		monthly_csv = self.client.get("/api/accounts/reports/export/?type=monthly")
 		self.assertEqual(monthly_csv.status_code, 200)
 		self.assertIn(current_month.encode(), monthly_csv.content)
+
+
+class AdaptiveAICoachTests(TestCase):
+	def setUp(self):
+		self.client = APIClient()
+		self.trainer_user = get_user_model().objects.create_user(
+			username="coach-trainer",
+			password="StrongPassword123!",
+			role="trainer",
+		)
+		self.trainer = Trainer.objects.create(
+			user=self.trainer_user,
+			specialization="Rehab & Strength",
+			experience=5,
+			qualification="CSCS",
+			salary=35000,
+		)
+		self.other_trainer_user = get_user_model().objects.create_user(
+			username="coach-other-trainer",
+			password="StrongPassword123!",
+			role="trainer",
+		)
+		Trainer.objects.create(
+			user=self.other_trainer_user,
+			specialization="Yoga",
+			experience=2,
+			qualification="RYT-200",
+			salary=25000,
+		)
+
+		self.member_user = get_user_model().objects.create_user(
+			username="coach-member",
+			password="StrongPassword123!",
+			role="member",
+		)
+		self.member = Member.objects.create(
+			user=self.member_user,
+			age=32,
+			height=175,
+			weight=86,
+			gender="male",
+			goal="weight_loss",
+			activity_level="high",
+			fitness_level="intermediate",
+			diet_preference="vegetarian",
+			assigned_trainer=self.trainer,
+		)
+
+	def test_health_screening_constrains_workout_and_diet_generators(self):
+		self.client.force_authenticate(user=self.member_user)
+		patch_res = self.client.patch(
+			"/api/accounts/me/",
+			{
+				"injuries": "Left knee ACL recovery",
+				"medical_conditions": "Type 2 diabetes, hypertension",
+				"medications": "Metformin",
+			},
+			format="json",
+		)
+		self.assertEqual(patch_res.status_code, 200)
+		self.assertIsNotNone(patch_res.data["member"]["health_screening_updated_at"])
+
+		self.client.force_authenticate(user=self.trainer_user)
+		w_res = self.client.post(f"/api/accounts/members/{self.member.id}/generate-workout/")
+		self.assertEqual(w_res.status_code, 200)
+		workout = WorkoutPlan.objects.get(pk=w_res.data["workout_plan_id"])
+		names_lower = [ex.name.lower() for ex in workout.exercises.all()]
+		self.assertFalse(any("squat" in n for n in names_lower))
+		self.assertIn("Health screening applied", workout.description)
+
+		d_res = self.client.post(f"/api/accounts/members/{self.member.id}/generate-diet/")
+		self.assertEqual(d_res.status_code, 200)
+		diet = DietPlan.objects.get(pk=d_res.data["diet_plan_id"])
+		self.assertIn("Low-GI", diet.description)
+		self.assertIn("Low-sodium", diet.description)
+
+	def test_weekly_review_proposes_adjustment_sends_summary_and_trainer_approves(self):
+		diet = recommend_diet(self.member)
+		old_calories = diet.calories_target
+		workout = recommend_workout(self.member, self.trainer)
+		first_ex = workout.exercises.first()
+		orig_sets = first_ex.sets
+
+		today = timezone.localdate()
+		ProgressLog.objects.create(member=self.member, recorded_at=today - timedelta(days=10), weight=Decimal("86.00"))
+		ProgressLog.objects.create(member=self.member, recorded_at=today, weight=Decimal("86.40"))
+		Attendance.objects.create(
+			member=self.member,
+			date=today - timedelta(days=10),
+			check_in="07:00:00",
+			status="present",
+		)
+
+		self.client.force_authenticate(user=self.trainer_user)
+		sweep_res = self.client.post(
+			"/api/accounts/coach/adjustments/run-weekly-review/",
+			{"member_id": self.member.id, "anchor_date": today.isoformat()},
+			format="json",
+		)
+		self.assertEqual(sweep_res.status_code, 200)
+		self.assertEqual(sweep_res.data["summaries_created_or_updated"], 1)
+		self.assertEqual(sweep_res.data["proposals_pending"], 1)
+
+		proposal = CoachAdjustment.objects.get(member=self.member)
+		self.assertEqual(proposal.trigger_reason, "both")
+		self.assertEqual(proposal.status, "pending")
+		self.assertTrue(WeeklyCoachSummary.objects.filter(member=self.member).exists())
+		self.assertTrue(
+			Notification.objects.filter(recipient=self.member_user, title="Weekly AI Coach Summary").exists()
+		)
+
+		self.client.force_authenticate(user=self.other_trainer_user)
+		blocked = self.client.post(f"/api/accounts/coach/adjustments/{proposal.id}/approve/")
+		self.assertEqual(blocked.status_code, 404)
+
+		self.client.force_authenticate(user=self.trainer_user)
+		approve_res = self.client.post(
+			f"/api/accounts/coach/adjustments/{proposal.id}/approve/",
+			{"trainer_notes": "Approved deload + mild deficit"},
+			format="json",
+		)
+		self.assertEqual(approve_res.status_code, 200)
+		self.assertEqual(approve_res.data["status"], "approved")
+
+		diet.refresh_from_db()
+		first_ex.refresh_from_db()
+		self.assertEqual(diet.calories_target, old_calories - 150)
+		self.assertLessEqual(first_ex.sets, orig_sets)
+		self.assertTrue(
+			Notification.objects.filter(recipient=self.member_user, title="Coach Approved Plan Adjustment").exists()
+		)
+
+		self.client.force_authenticate(user=self.member_user)
+		sum_res = self.client.get("/api/accounts/coach/summaries/")
+		self.assertEqual(sum_res.status_code, 200)
+		self.assertEqual(sum_res.data["count"], 1)
+
 
 
 

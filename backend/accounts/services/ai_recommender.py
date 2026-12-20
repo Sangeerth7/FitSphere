@@ -7,6 +7,10 @@ from accounts.services.diet_recommender import (
     _profile_values,
     recommend_diet,
 )
+from accounts.services.health_constraints import (
+    apply_workout_health_constraints,
+    parse_health_text,
+)
 from accounts.services.ollama_client import OllamaError, generate_json
 from accounts.services.recommendation_schemas import (
     RecommendationValidationError,
@@ -29,6 +33,7 @@ def _enabled():
 
 def _diet_profile(member):
     age, height, weight, gender, _activity_factor = _profile_values(member)
+    _, health = parse_health_text(member)
     return {
         "age": int(age),
         "height_cm": height,
@@ -39,11 +44,13 @@ def _diet_profile(member):
         "fitness_level": (member.fitness_level or "beginner").lower(),
         "diet_preference": (member.diet_preference or "non_vegetarian").lower(),
         "dietary_restrictions": [item.strip() for item in (member.dietary_restrictions or "").split(",") if item.strip()],
+        **health,
     }
 
 
 def _workout_profile(member):
     age, height, weight, gender, _goal, activity, fitness = _validate_member(member)
+    _, health = parse_health_text(member)
     return {
         "age": int(age),
         "height_cm": height,
@@ -52,6 +59,7 @@ def _workout_profile(member):
         "goal": (member.goal or "general_fitness").strip().lower().replace("-", "_").replace(" ", "_"),
         "activity_level": activity,
         "fitness_level": fitness,
+        **health,
     }
 
 
@@ -91,7 +99,8 @@ def _prompt(kind, profile):
     )
     return (
         "You are FitSphere's recommendation assistant. Return only valid JSON, with no markdown. "
-        "Give practical, non-medical fitness guidance. Do not include identity, credentials, or database fields."
+        "Give practical, non-medical fitness guidance and strictly respect member injuries, medical_conditions, and medications. "
+        "Do not include identity, credentials, or database fields."
         f"{extra_rule} Recommendation type: {kind}. Member profile: {json.dumps(profile)}. "
         f"Required JSON shape: {json.dumps(output)}."
     )
@@ -149,28 +158,46 @@ def recommend_workout_with_ai(member, trainer=None, use_ai=None):
         if trainer is None:
             return recommend_workout(member), "rule_based"
         with transaction.atomic():
+            raw_ai = [
+                {
+                    "name": exercise["name"],
+                    "focus": exercise.get("notes") or exercise.get("split_focus") or "",
+                    "day": exercise["day"],
+                    "weekday": exercise.get("weekday", ""),
+                    "split_focus": exercise.get("split_focus", ""),
+                    "ai_notes": exercise.get("notes", ""),
+                }
+                for exercise in recommendation["exercises"]
+            ]
+            constrained_ai, screening_summary, _ = apply_workout_health_constraints(
+                raw_ai,
+                member,
+                recommendation["exercises"][0]["sets"],
+                recommendation["exercises"][0]["reps"],
+                recommendation["exercises"][0]["rest_seconds"],
+            )
             plan = WorkoutPlan.objects.create(
                 trainer=trainer,
                 member=member,
                 title=f"AI {recommendation['goal'].replace('_', ' ').title()} Workout Plan",
                 description=(
-                    f"{recommendation['weekly_days']}-day AI-assisted plan validated by FitSphere."
+                    f"{recommendation['weekly_days']}-day AI-assisted plan validated by FitSphere.{screening_summary}"
                 ),
             )
             Exercise.objects.bulk_create([
                 Exercise(
                     workout=plan,
-                    name=exercise["name"],
-                    sets=exercise["sets"],
-                    reps=exercise["reps"],
-                    rest_seconds=exercise["rest_seconds"],
+                    name=item["name"],
+                    sets=item["sets"],
+                    reps=item["reps"],
+                    rest_seconds=item["rest_seconds"],
                     notes=(
-                        f"Day {exercise['day']} ({exercise['weekday']} - {exercise['split_focus']}): {exercise['notes']}"
-                        if exercise.get("weekday") and exercise.get("split_focus")
-                        else f"Day {exercise['day']}: {exercise['notes']}"
+                        f"Day {item['day']} ({item['weekday']} - {item['split_focus']}): {item['ai_notes']}{item['extra_note']}"
+                        if item.get("weekday") and item.get("split_focus")
+                        else f"Day {item['day']}: {item['ai_notes']}{item['extra_note']}"
                     ),
                 )
-                for exercise in recommendation["exercises"]
+                for item in constrained_ai
             ])
         return plan, "ollama"
     except (OllamaError, RecommendationValidationError, ValueError, TypeError, json.JSONDecodeError):

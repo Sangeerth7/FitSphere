@@ -3,6 +3,7 @@ import re
 from django.db import transaction
 
 from accounts.models import DietMeal, DietPlan
+from accounts.services.health_constraints import apply_diet_health_constraints
 
 
 class RecommendationInputError(ValueError):
@@ -173,6 +174,10 @@ def recommend_diet(member):
     goal = _normalise_goal(getattr(member, "goal", None))
     fitness_level = getattr(member, "fitness_level", "beginner") or "beginner"
     protein_factor = FITNESS_PROTEIN_FACTORS.get(fitness_level, FITNESS_PROTEIN_FACTORS["beginner"])
+    safe_meals = _safe_meals(member)
+    calories, protein_factor, safe_meals, health_summary = apply_diet_health_constraints(
+        calories, protein_factor, safe_meals, member
+    )
     protein_target = round(_number(getattr(member, "weight", None), "weight") * protein_factor)
     plan_names = {
         "weight_loss": "Weight Loss Diet Plan",
@@ -182,7 +187,7 @@ def recommend_diet(member):
     }
     description = (
         f"Rule-based plan targeting approximately {calories} calories per day "
-        f"and {protein_target} g protein for a {fitness_level} fitness level."
+        f"and {protein_target} g protein for a {fitness_level} fitness level.{health_summary}"
     )
     diet_plan = DietPlan.objects.create(
         member=member,
@@ -191,7 +196,7 @@ def recommend_diet(member):
         description=description,
         calories_target=calories,
     )
-    for meal_type, food, quantity, _ingredients in _safe_meals(member):
+    for meal_type, food, quantity, _ingredients in safe_meals:
         DietMeal.objects.create(
             diet_plan=diet_plan,
             meal_type=meal_type if meal_type != "meal" else "evening_snack",

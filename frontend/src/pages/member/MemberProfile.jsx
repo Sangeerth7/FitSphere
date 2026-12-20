@@ -65,8 +65,12 @@ export default function MemberProfile() {
           goal:                m.goal               || "",
           activity_level:      m.activity_level     || "",
           fitness_level:       m.fitness_level      || "",
-          diet_preference:     m.diet_preference    || "",
-          dietary_restrictions: m.dietary_restrictions || "",
+          diet_preference:          m.diet_preference          || "",
+          dietary_restrictions:     m.dietary_restrictions     || "",
+          injuries:                 m.injuries                 || "",
+          medical_conditions:       m.medical_conditions       || "",
+          medications:              m.medications              || "",
+          health_screening_updated_at: m.health_screening_updated_at || null,
           hasProfile: Boolean(data.member),
         });
       })
@@ -92,8 +96,11 @@ export default function MemberProfile() {
         goal:                form.goal     || null,
         activity_level:      form.activity_level     || null,
         fitness_level:       form.fitness_level      || null,
-        diet_preference:     form.diet_preference    || null,
+        diet_preference:      form.diet_preference      || null,
         dietary_restrictions: form.dietary_restrictions || null,
+        injuries:             form.injuries             || "",
+        medical_conditions:   form.medical_conditions   || "",
+        medications:          form.medications          || "",
       });
       setMessage("Profile saved successfully.");
     } catch (err) {
@@ -226,6 +233,42 @@ export default function MemberProfile() {
                     placeholder="e.g. nut allergy, lactose intolerant…"
                   />
                 </div>
+              </div>
+            </CardBody>
+          </Card>
+
+          {/* Health screening for AI Coach safety */}
+          <Card>
+            <CardBody>
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#c8563a]">
+                  Health screening (AI &amp; Coach Safety)
+                </p>
+                {form.health_screening_updated_at && (
+                  <span className="rounded-full bg-[#e3f4f1] px-2.5 py-0.5 text-[11px] font-semibold text-[#1d6e64]">
+                    Screening on file
+                  </span>
+                )}
+              </div>
+              <div className="grid gap-4">
+                <Field
+                  label="Injuries or joint pain"
+                  value={form.injuries}
+                  onChange={set("injuries")}
+                  placeholder="e.g. Left knee ACL recovery, lower back stiffness, rotator cuff"
+                />
+                <Field
+                  label="Medical conditions"
+                  value={form.medical_conditions}
+                  onChange={set("medical_conditions")}
+                  placeholder="e.g. Type 2 diabetes, hypertension, asthma, hypothyroid"
+                />
+                <Field
+                  label="Current medications"
+                  value={form.medications}
+                  onChange={set("medications")}
+                  placeholder="e.g. Metformin, levothyroxine, blood pressure medication"
+                />
               </div>
             </CardBody>
           </Card>

@@ -1,6 +1,7 @@
 from django.db import transaction
 
 from accounts.models import Exercise, Trainer, WorkoutPlan
+from accounts.services.health_constraints import apply_workout_health_constraints
 
 
 class WorkoutRecommendationError(ValueError):
@@ -378,29 +379,44 @@ def recommend_workout(member, trainer=None):
 	split_schedule = SPLIT_TEMPLATES[goal][workout_days]
 	split_summary = " · ".join(f"{day_name[:3]}: {focus}" for day_name, focus, _ in split_schedule)
 
+	raw_exercises = [
+		{
+			"day_num": day_num,
+			"weekday": weekday,
+			"body_part": body_part,
+			"name": name,
+			"focus": focus,
+		}
+		for day_num, (weekday, body_part, day_exercises) in enumerate(split_schedule, start=1)
+		for name, focus in day_exercises
+	]
+	constrained_exercises, screening_summary, _ = apply_workout_health_constraints(
+		raw_exercises,
+		member,
+		settings["sets"],
+		settings["reps"],
+		settings["rest"],
+	)
+
 	plan = WorkoutPlan.objects.create(
 		trainer=trainer,
 		member=member,
 		title=f"{goal.replace('_', ' ').title()} {workout_days}-Day Split",
 		description=(
 			f"{workout_days}-day weekly split ({split_summary}) for a {fitness} member targeting {goal.replace('_', ' ')}. "
-			f"Profile: age {int(age)}, {gender}, {height:g} cm, {weight:g} kg, {activity} activity."
+			f"Profile: age {int(age)}, {gender}, {height:g} cm, {weight:g} kg, {activity} activity.{screening_summary}"
 		),
 	)
 
-	exercises_to_create = []
-	for day_num, (weekday, body_part, day_exercises) in enumerate(split_schedule, start=1):
-		for name, focus in day_exercises:
-			exercises_to_create.append(
-				Exercise(
-					workout=plan,
-					name=name,
-					sets=settings["sets"],
-					reps=settings["reps"],
-					rest_seconds=settings["rest"],
-					notes=f"Day {day_num} ({weekday} - {body_part}): {focus}.",
-				)
-			)
-
-	Exercise.objects.bulk_create(exercises_to_create)
+	Exercise.objects.bulk_create([
+		Exercise(
+			workout=plan,
+			name=item["name"],
+			sets=item["sets"],
+			reps=item["reps"],
+			rest_seconds=item["rest_seconds"],
+			notes=f"Day {item['day_num']} ({item['weekday']} - {item['body_part']}): {item['focus']}.{item['extra_note']}",
+		)
+		for item in constrained_exercises
+	])
 	return plan

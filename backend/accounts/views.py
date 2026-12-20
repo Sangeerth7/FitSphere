@@ -28,6 +28,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from .models import (
     Announcement,
     Attendance,
+    CoachAdjustment,
     CoachMessage,
     DietMeal,
     DietPlan,
@@ -43,6 +44,7 @@ from .models import (
     SessionBooking,
     Trainer,
     User,
+    WeeklyCoachSummary,
     WorkoutPlan,
     WorkoutTemplate,
 )
@@ -50,6 +52,7 @@ from .permissions import IsAdmin, IsAdminOrTrainer
 from .serializers import (
     AnnouncementSerializer,
     AttendanceSerializer,
+    CoachAdjustmentSerializer,
     CoachMessageSerializer,
     DietPlanSerializer,
     DietTemplateSerializer,
@@ -68,10 +71,12 @@ from .serializers import (
     RegisterSerializer,
     SessionBookingSerializer,
     TrainerSerializer,
+    WeeklyCoachSummarySerializer,
     WorkoutPlanSerializer,
     WorkoutTemplateSerializer,
     record_progress_snapshot,
 )
+from .services.adaptive_coach import apply_coach_adjustment, run_weekly_coach_sweep
 from .services.ai_recommender import recommend_diet_with_ai, recommend_workout_with_ai
 from .services.membership import get_active_enrollment, sync_expired_enrollments
 from .services.notifications import (
@@ -288,6 +293,8 @@ class MeView(APIView):
                 raise PermissionDenied("This account has no member profile yet.")
             prev_weight = member.weight
             prev_height = member.height
+            screening_fields = ("injuries", "medical_conditions", "medications")
+            screening_touched = any(f in data for f in screening_fields)
             for field in (
                 "phone",
                 "age",
@@ -303,6 +310,11 @@ class MeView(APIView):
             ):
                 if field in data:
                     setattr(member, field, data.get(field) or None)
+            for field in screening_fields:
+                if field in data:
+                    setattr(member, field, (data.get(field) or "").strip())
+            if screening_touched:
+                member.health_screening_updated_at = timezone.now()
             member.save()
             if member.weight is not None and (member.weight != prev_weight or member.height != prev_height):
                 record_progress_snapshot(member, recorded_by=user)
@@ -2184,3 +2196,87 @@ class AdminReportsExportView(APIView):
         response = HttpResponse(buffer.getvalue(), content_type="text/csv; charset=utf-8")
         response["Content-Disposition"] = f'attachment; filename="fitsphere_{report_type}_{file_suffix}.csv"'
         return response
+
+
+class CoachAdjustmentViewSet(viewsets.ReadOnlyModelViewSet):
+    serializer_class = CoachAdjustmentSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        qs = CoachAdjustment.objects.select_related(
+            "member__user", "trainer__user", "reviewed_by"
+        ).order_by("-created_at", "-id")
+        user = self.request.user
+        if user.role == "member":
+            return qs.filter(member__user=user)
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            return qs.filter(member__assigned_trainer=trainer) if trainer else qs.none()
+        return qs
+
+    @action(detail=False, methods=["post"], url_path="run-weekly-review", permission_classes=[IsAdminOrTrainer])
+    def run_weekly_review(self, request):
+        user = request.user
+        member_id = request.data.get("member_id")
+        anchor_raw = request.data.get("anchor_date")
+        anchor_date = None
+        if anchor_raw:
+            try:
+                anchor_date = date.fromisoformat(str(anchor_raw))
+            except ValueError as exc:
+                raise ValidationError({"anchor_date": "Use YYYY-MM-DD."}) from exc
+
+        qs = Member.objects.filter(is_active=True).select_related("user", "assigned_trainer")
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            qs = qs.filter(assigned_trainer=trainer) if trainer else qs.none()
+        if member_id:
+            qs = qs.filter(pk=member_id)
+
+        summaries, proposals = run_weekly_coach_sweep(queryset=qs, anchor_date=anchor_date)
+        return Response({
+            "summaries_created_or_updated": len(summaries),
+            "proposals_pending": sum(1 for p in proposals if p.status == "pending"),
+            "proposals": CoachAdjustmentSerializer(proposals, many=True).data,
+            "summaries": WeeklyCoachSummarySerializer(summaries, many=True).data,
+        })
+
+    def _review_action(self, request, approve):
+        adj = self.get_object()
+        if request.user.role not in {"admin", "trainer"}:
+            raise PermissionDenied("Only trainers or admins can review adjustments.")
+        if request.user.role == "trainer" and not _trainer_owns_member(request.user, adj.member):
+            raise PermissionDenied("You can only review adjustments for your assigned members.")
+        proposed_calories = request.data.get("proposed_calories")
+        trainer_notes = (request.data.get("trainer_notes") or "").strip()
+        updated = apply_coach_adjustment(
+            adj,
+            request.user,
+            approve=approve,
+            trainer_notes=trainer_notes,
+            proposed_calories=proposed_calories,
+        )
+        return Response(CoachAdjustmentSerializer(updated).data)
+
+    @action(detail=True, methods=["post"], url_path="approve", permission_classes=[IsAdminOrTrainer])
+    def approve(self, request, pk=None):
+        return self._review_action(request, approve=True)
+
+    @action(detail=True, methods=["post"], url_path="reject", permission_classes=[IsAdminOrTrainer])
+    def reject(self, request, pk=None):
+        return self._review_action(request, approve=False)
+
+
+class WeeklyCoachSummaryViewSet(viewsets.ReadOnlyModelViewSet):
+    serializer_class = WeeklyCoachSummarySerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        qs = WeeklyCoachSummary.objects.select_related("member__user").order_by("-week_start", "-id")
+        user = self.request.user
+        if user.role == "member":
+            return qs.filter(member__user=user)
+        if user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            return qs.filter(member__assigned_trainer=trainer) if trainer else qs.none()
+        return qs

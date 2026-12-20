@@ -51,8 +51,17 @@ export default function TrainerMembers() {
     { key: "fitness_level", label: "Fitness", render: (row) => titleCase(row.fitness_level) },
     {
       key: "body",
-      label: "Profile",
-      render: (row) => `${row.age || "—"} yrs · ${row.weight || "—"} kg`,
+      label: "Profile & Health",
+      render: (row) => (
+        <div>
+          <p>{row.age || "—"} yrs · {row.weight || "—"} kg</p>
+          {(row.injuries || row.medical_conditions) && (
+            <p className="mt-0.5 text-[11px] font-semibold text-[#c8563a]">
+              {[row.injuries, row.medical_conditions].filter(Boolean).join(" · ")}
+            </p>
+          )}
+        </div>
+      ),
     },
     {
       key: "coached",

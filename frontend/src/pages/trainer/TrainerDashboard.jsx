@@ -1,12 +1,16 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { FiActivity, FiArrowRight, FiCalendar, FiMessageSquare, FiUsers, FiZap } from "react-icons/fi";
+import { FiActivity, FiArrowRight, FiCalendar, FiCheck, FiMessageSquare, FiRefreshCw, FiUsers, FiX, FiZap } from "react-icons/fi";
 import StatCard from "../../components/ui/StatCard";
 import Alert from "../../components/ui/Alert";
+import Badge from "../../components/ui/Badge";
+import Button from "../../components/ui/Button";
 import ProgressRing from "../../components/ui/ProgressRing";
 import ActivityBars from "../../components/ui/ActivityBars";
+import api from "../../services/api";
 import { fetchAll } from "../../services/lists";
 import { getUsername } from "../../utils/auth";
+import { errorText, formatDate, titleCase } from "../../utils/response";
 
 function greeting() {
   const hour = new Date().getHours();
@@ -18,18 +22,27 @@ function greeting() {
 export default function TrainerDashboard() {
   const [stats, setStats] = useState({ members: 0, workouts: 0, diets: 0, attendance: 0, totalClients: 0 });
   const [bars, setBars] = useState([]);
+  const [adjustments, setAdjustments] = useState([]);
+  const [runningSweep, setRunningSweep] = useState(false);
+  const [reviewingId, setReviewingId] = useState(null);
+  const [success, setSuccess] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([
+  const loadTrainerData = () => {
+    return Promise.all([
       fetchAll("members/"),
       fetchAll("workouts/"),
       fetchAll("diet-plans/"),
       fetchAll("attendance/"),
-    ])
-      .then(([members, workouts, diets, attendance]) => {
+      fetchAll("coach/adjustments/").catch(() => []),
+    ]);
+  };
+
+  useEffect(() => {
+    let active = true;
+    loadTrainerData()
+      .then(([members, workouts, diets, attendance, adjRows]) => {
         if (!active) return;
         const memberIds = new Set(workouts.map((plan) => plan.member));
         const counts = [0, 0, 0, 0, 0, 0, 0];
@@ -54,6 +67,7 @@ export default function TrainerDashboard() {
           diets: diets.length,
           attendance: attendance.length,
         });
+        setAdjustments(adjRows);
       })
       .catch(() => active && setError("Some trainer metrics could not be loaded."))
       .finally(() => active && setLoading(false));
@@ -61,6 +75,40 @@ export default function TrainerDashboard() {
       active = false;
     };
   }, []);
+
+  const handleRunWeeklyCheck = async () => {
+    setRunningSweep(true);
+    setError("");
+    setSuccess("");
+    try {
+      const { data } = await api.post("coach/adjustments/run-weekly-review/", {});
+      const adjRows = await fetchAll("coach/adjustments/");
+      setAdjustments(adjRows);
+      setSuccess(
+        `Evaluated ${data.summaries_created_or_updated} client(s) · ${data.proposals_pending} proposal(s) awaiting approval.`,
+      );
+    } catch (err) {
+      setError(errorText(err, "Could not run weekly coach check."));
+    } finally {
+      setRunningSweep(false);
+    }
+  };
+
+  const handleReviewAdjustment = async (adjId, approve) => {
+    setReviewingId(adjId);
+    setError("");
+    setSuccess("");
+    try {
+      await api.post(`coach/adjustments/${adjId}/${approve ? "approve" : "reject"}/`, {});
+      const adjRows = await fetchAll("coach/adjustments/");
+      setAdjustments(adjRows);
+      setSuccess(approve ? "Adjustment approved and applied to member's active plan." : "Proposal dismissed.");
+    } catch (err) {
+      setError(errorText(err, "Could not review proposal."));
+    } finally {
+      setReviewingId(null);
+    }
+  };
 
   const quickActions = [
     { label: "Workout Plans", sub: "Splits & templates", path: "/trainer/workouts", icon: FiActivity, wrap: "bg-[#e3f4f1] text-[#1d6e64]" },
@@ -96,6 +144,7 @@ export default function TrainerDashboard() {
       </div>
 
       <Alert>{error}</Alert>
+      <Alert variant="success">{success}</Alert>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard icon={FiUsers} label="Members on Plans" value={loading ? undefined : stats.members} />
@@ -153,6 +202,72 @@ export default function TrainerDashboard() {
             ))}
           </div>
         </div>
+      </div>
+      <div className="rounded-3xl border border-[#e6ece8] bg-white/95 p-6 shadow-[0_10px_28px_-14px_rgba(22,38,35,0.10)]">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#2a9d8f]">
+              Adaptive AI Coach
+            </p>
+            <h2 className="mt-1 font-display text-lg font-extrabold text-[#162623]">
+              Weekly Plan Adaptation Approvals
+            </h2>
+          </div>
+          <Button type="button" variant="secondary" onClick={handleRunWeeklyCheck} loading={runningSweep}>
+            <FiRefreshCw size={14} /> Run Weekly Coach Check
+          </Button>
+        </div>
+
+        {adjustments.length === 0 ? (
+          <p className="mt-4 text-sm text-[#6b7d79]">
+            No pending AI adjustment proposals. Run the weekly check to compare client weigh-ins &amp; attendance against their goals.
+          </p>
+        ) : (
+          <div className="mt-4 space-y-3">
+            {adjustments.slice(0, 8).map((adj) => (
+              <div
+                key={adj.id}
+                className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-[#eef2ef] bg-[#fbf9f6] p-4"
+              >
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-display text-sm font-extrabold text-[#162623]">{adj.member_name}</p>
+                    <Badge variant={adj.status === "approved" ? "green" : adj.status === "rejected" ? "rose" : "amber"}>
+                      {titleCase(adj.status)}
+                    </Badge>
+                    <Badge variant="slate">{titleCase(adj.trigger_reason)}</Badge>
+                  </div>
+                  <p className="text-xs text-[#4c5e5a]">{adj.rationale}</p>
+                  <p className="text-xs font-semibold text-[#1d6e64]">
+                    {adj.proposed_calories ? `Calories: ${adj.current_calories || "—"} → ${adj.proposed_calories} kcal` : ""}
+                    {adj.proposed_calories && adj.proposed_volume_delta_pct ? " · " : ""}
+                    {adj.proposed_volume_delta_pct ? `Volume: ${adj.proposed_volume_delta_pct > 0 ? "+" : ""}${adj.proposed_volume_delta_pct}% sets` : ""}
+                    {" · "}Week of {formatDate(adj.week_start)}
+                  </p>
+                </div>
+                {adj.status === "pending" && (
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Button
+                      type="button"
+                      onClick={() => handleReviewAdjustment(adj.id, true)}
+                      loading={reviewingId === adj.id}
+                    >
+                      <FiCheck size={14} /> Approve
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => handleReviewAdjustment(adj.id, false)}
+                      disabled={reviewingId === adj.id}
+                    >
+                      <FiX size={14} /> Dismiss
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -199,6 +199,21 @@ class _TrainerMembersScreenState extends State<TrainerMembersScreen> {
                               AppBadge(label: '${m['height']} cm', tone: BadgeTone.slate),
                           ],
                         ),
+                        if ((m['injuries'] ?? '').toString().isNotEmpty ||
+                            (m['medical_conditions'] ?? '').toString().isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            'Health alert: ${[
+                              if ((m['injuries'] ?? '').toString().isNotEmpty) m['injuries'],
+                              if ((m['medical_conditions'] ?? '').toString().isNotEmpty) m['medical_conditions'],
+                            ].join(' · ')}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.coralDark,
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 12),
                         Row(
                           children: [

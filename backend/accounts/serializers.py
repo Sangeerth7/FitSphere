@@ -14,6 +14,7 @@ from rest_framework import serializers
 from .models import (
     Announcement,
     Attendance,
+    CoachAdjustment,
     CoachMessage,
     DietMeal,
     DietPlan,
@@ -29,6 +30,7 @@ from .models import (
     SessionBooking,
     Trainer,
     User,
+    WeeklyCoachSummary,
     WorkoutPlan,
     WorkoutTemplate,
 )
@@ -185,6 +187,10 @@ class MemberSerializer(serializers.ModelSerializer):
             "fitness_level",
             "diet_preference",
             "dietary_restrictions",
+            "injuries",
+            "medical_conditions",
+            "medications",
+            "health_screening_updated_at",
             "assigned_trainer",
             "assigned_trainer_name",
             "qr_token",
@@ -194,7 +200,15 @@ class MemberSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["qr_token", "qr_payload", "is_active", "join_date", "created_at", "updated_at"]
+        read_only_fields = [
+            "qr_token",
+            "qr_payload",
+            "is_active",
+            "health_screening_updated_at",
+            "join_date",
+            "created_at",
+            "updated_at",
+        ]
 
     def get_qr_payload(self, instance):
         return f"FITSPHERE-MEMBER:{instance.qr_token}"
@@ -258,7 +272,13 @@ class MemberSerializer(serializers.ModelSerializer):
 
         prev_weight = instance.weight
         prev_height = instance.height
+        screening_touched = any(
+            k in validated_data for k in ("injuries", "medical_conditions", "medications")
+        )
         member = super().update(instance, validated_data)
+        if screening_touched:
+            member.health_screening_updated_at = timezone.now()
+            member.save(update_fields=["health_screening_updated_at"])
         if member.weight is not None and (member.weight != prev_weight or member.height != prev_height):
             request = self.context.get("request")
             recorded_by = getattr(request, "user", None) if request and request.user.is_authenticated else None
@@ -949,3 +969,72 @@ class DietTemplateSerializer(serializers.ModelSerializer):
             "created_at",
         ]
         read_only_fields = ["created_by", "created_at"]
+
+
+class CoachAdjustmentSerializer(serializers.ModelSerializer):
+    member_name = serializers.CharField(source="member.user.username", read_only=True)
+    trainer_name = serializers.CharField(source="trainer.user.username", read_only=True, default="")
+    reviewed_by_name = serializers.CharField(source="reviewed_by.username", read_only=True, default="")
+
+    class Meta:
+        model = CoachAdjustment
+        fields = [
+            "id",
+            "member",
+            "member_name",
+            "trainer",
+            "trainer_name",
+            "week_start",
+            "week_end",
+            "trigger_reason",
+            "adjustment_type",
+            "current_calories",
+            "proposed_calories",
+            "current_weekly_sets",
+            "proposed_volume_delta_pct",
+            "rationale",
+            "status",
+            "trainer_notes",
+            "reviewed_by",
+            "reviewed_by_name",
+            "reviewed_at",
+            "created_at",
+        ]
+        read_only_fields = [
+            "member",
+            "trainer",
+            "week_start",
+            "week_end",
+            "trigger_reason",
+            "adjustment_type",
+            "current_calories",
+            "current_weekly_sets",
+            "rationale",
+            "status",
+            "reviewed_by",
+            "reviewed_at",
+            "created_at",
+        ]
+
+
+class WeeklyCoachSummarySerializer(serializers.ModelSerializer):
+    member_name = serializers.CharField(source="member.user.username", read_only=True)
+
+    class Meta:
+        model = WeeklyCoachSummary
+        fields = [
+            "id",
+            "member",
+            "member_name",
+            "week_start",
+            "week_end",
+            "weight_start",
+            "weight_end",
+            "weight_delta",
+            "attendance_count",
+            "target_sessions",
+            "summary_text",
+            "sent_notification",
+            "created_at",
+        ]
+        read_only_fields = fields

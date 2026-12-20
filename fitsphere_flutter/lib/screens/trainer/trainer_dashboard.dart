@@ -33,6 +33,10 @@ class _TrainerDashboardScreenState extends State<TrainerDashboardScreen> {
   List<Map<String, dynamic>> _workouts = [];
   List<Map<String, dynamic>> _diets = [];
   List<Map<String, dynamic>> _attendance = [];
+  List<Map<String, dynamic>> _adjustments = [];
+  bool _runningSweep = false;
+  int? _reviewingId;
+  String? _statusMsg;
 
   @override
   void initState() {
@@ -52,6 +56,7 @@ class _TrainerDashboardScreenState extends State<TrainerDashboardScreen> {
         ApiClient.instance.fetchAll('workouts/'),
         ApiClient.instance.fetchAll('diet-plans/'),
         ApiClient.instance.fetchAll('attendance/'),
+        ApiClient.instance.fetchAll('coach/adjustments/').catchError((_) => <Map<String, dynamic>>[]),
       ]);
       if (!mounted) return;
       final meData = (results[0] as dynamic).data as Map<String, dynamic>? ?? {};
@@ -61,6 +66,7 @@ class _TrainerDashboardScreenState extends State<TrainerDashboardScreen> {
         _workouts = results[2] as List<Map<String, dynamic>>;
         _diets = results[3] as List<Map<String, dynamic>>;
         _attendance = results[4] as List<Map<String, dynamic>>;
+        _adjustments = results[5] as List<Map<String, dynamic>>;
         _loading = false;
       });
     } catch (e) {
@@ -68,6 +74,62 @@ class _TrainerDashboardScreenState extends State<TrainerDashboardScreen> {
       setState(() {
         _error = errorText(e, 'Trainer dashboard failed to load.');
         _loading = false;
+      });
+    }
+  }
+
+  Future<void> _runWeeklyCoachCheck() async {
+    setState(() {
+      _runningSweep = true;
+      _error = null;
+      _statusMsg = null;
+    });
+    try {
+      final res = await ApiClient.instance.dio.post(
+        'coach/adjustments/run-weekly-review/',
+        data: {},
+      );
+      final data = res.data as Map<String, dynamic>? ?? {};
+      final rows = await ApiClient.instance.fetchAll('coach/adjustments/');
+      if (!mounted) return;
+      setState(() {
+        _adjustments = rows;
+        _runningSweep = false;
+        _statusMsg =
+            'Evaluated ${data['summaries_created_or_updated'] ?? 0} client(s) · ${data['proposals_pending'] ?? 0} pending.';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _runningSweep = false;
+        _error = errorText(e, 'Could not run weekly coach check.');
+      });
+    }
+  }
+
+  Future<void> _reviewAdjustment(int id, bool approve) async {
+    setState(() {
+      _reviewingId = id;
+      _error = null;
+      _statusMsg = null;
+    });
+    try {
+      await ApiClient.instance.dio.post(
+        'coach/adjustments/$id/${approve ? 'approve' : 'reject'}/',
+        data: {},
+      );
+      final rows = await ApiClient.instance.fetchAll('coach/adjustments/');
+      if (!mounted) return;
+      setState(() {
+        _adjustments = rows;
+        _reviewingId = null;
+        _statusMsg = approve ? 'Adjustment approved & applied!' : 'Proposal dismissed.';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _reviewingId = null;
+        _error = errorText(e, 'Could not update adjustment.');
       });
     }
   }
@@ -91,6 +153,10 @@ class _TrainerDashboardScreenState extends State<TrainerDashboardScreen> {
               tone: available ? BadgeTone.green : BadgeTone.amber,
             ),
           ),
+          if (_statusMsg != null) ...[
+            const SizedBox(height: 12),
+            StatusBanner(message: _statusMsg!),
+          ],
           if (_error != null) ...[
             const SizedBox(height: 12),
             StatusBanner(message: _error!, isError: true),
@@ -393,6 +459,110 @@ class _TrainerDashboardScreenState extends State<TrainerDashboardScreen> {
                 trailing: const Icon(Icons.chevron_right),
               ),
             ),
+            const SizedBox(height: 20),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Adaptive AI Coach Queue',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.text,
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _runningSweep ? null : _runWeeklyCoachCheck,
+                  icon: const Icon(Icons.auto_awesome, size: 16),
+                  label: Text(_runningSweep ? 'Running...' : 'Weekly Check'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (_adjustments.isEmpty)
+              const EmptyCard(
+                icon: Icons.psychology_outlined,
+                title: 'No Pending Adaptations',
+                description: 'Tap Weekly Check to review client progress & attendance vs goals.',
+              )
+            else
+              ..._adjustments.take(6).map((adj) {
+                final statusStr = (adj['status'] ?? 'pending').toString();
+                final isPending = statusStr == 'pending';
+                final adjId = adj['id'] as int;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  (adj['member_name'] ?? 'Member').toString(),
+                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
+                                ),
+                              ),
+                              AppBadge(
+                                label: titleCase(statusStr),
+                                tone: statusStr == 'approved'
+                                    ? BadgeTone.green
+                                    : statusStr == 'rejected'
+                                        ? BadgeTone.rose
+                                        : BadgeTone.amber,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            (adj['rationale'] ?? '').toString(),
+                            style: const TextStyle(fontSize: 12.5, color: AppColors.textSub),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            [
+                              if (adj['proposed_calories'] != null)
+                                'Calories: ${adj['current_calories'] ?? '—'} → ${adj['proposed_calories']} kcal',
+                              if ((adj['proposed_volume_delta_pct'] ?? 0) != 0)
+                                'Volume: ${adj['proposed_volume_delta_pct']}% sets',
+                            ].join(' · '),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.primaryDark,
+                            ),
+                          ),
+                          if (isPending) ...[
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: ElevatedButton(
+                                    onPressed: _reviewingId == adjId
+                                        ? null
+                                        : () => _reviewAdjustment(adjId, true),
+                                    child: const Text('Approve & Apply'),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                OutlinedButton(
+                                  onPressed: _reviewingId == adjId
+                                      ? null
+                                      : () => _reviewAdjustment(adjId, false),
+                                  child: const Text('Dismiss'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }),
           ],
         ],
       ),

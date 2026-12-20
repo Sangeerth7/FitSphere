@@ -35,6 +35,7 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
   List<Map<String, dynamic>> _workouts = [];
   List<Map<String, dynamic>> _diets = [];
   Map<String, dynamic>? _progressSummary;
+  Map<String, dynamic>? _coachSummary;
 
   @override
   void initState() {
@@ -55,10 +56,12 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
         ApiClient.instance.fetchAll('workouts/'),
         ApiClient.instance.fetchAll('diet-plans/'),
         ApiClient.instance.dio.get('progress/summary/'),
+        ApiClient.instance.fetchAll('coach/summaries/').catchError((_) => <Map<String, dynamic>>[]),
       ]);
       if (!mounted) return;
       final meData = (results[0] as dynamic).data as Map<String, dynamic>? ?? {};
       final progData = (results[5] as dynamic).data as Map<String, dynamic>? ?? {};
+      final coachSummaries = results[6] as List<Map<String, dynamic>>;
       setState(() {
         _member = meData['member'] as Map<String, dynamic>?;
         _enrollments = results[1] as List<Map<String, dynamic>>;
@@ -66,6 +69,7 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
         _workouts = results[3] as List<Map<String, dynamic>>;
         _diets = results[4] as List<Map<String, dynamic>>;
         _progressSummary = progData;
+        _coachSummary = coachSummaries.isEmpty ? null : coachSummaries.first;
         _loading = false;
       });
     } catch (e) {
@@ -152,6 +156,48 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
               child: Center(child: CircularProgressIndicator()),
             )
           else ...[
+            if (_coachSummary != null) ...[
+              Card(
+                color: AppColors.primaryLight,
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'WEEKLY AI COACH SUMMARY',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.primaryDark,
+                              letterSpacing: 1.0,
+                            ),
+                          ),
+                          AppBadge(
+                            label:
+                                '${_coachSummary!['attendance_count'] ?? 0}/${_coachSummary!['target_sessions'] ?? 3} sessions',
+                            tone: BadgeTone.green,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        (_coachSummary!['summary_text'] ?? '').toString(),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          height: 1.35,
+                          color: AppColors.text,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             ProgressRingCard(
               eyebrow: "Today's Progress",
               title: 'Goal',

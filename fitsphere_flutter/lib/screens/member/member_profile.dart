@@ -55,6 +55,10 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
   final _weightCtrl = TextEditingController();
   final _goalCtrl = TextEditingController();
   final _restrictionsCtrl = TextEditingController();
+  final _injuriesCtrl = TextEditingController();
+  final _conditionsCtrl = TextEditingController();
+  final _medicationsCtrl = TextEditingController();
+  String? _screeningUpdatedAt;
 
   String _gender = 'male';
   String _fitnessLevel = 'beginner';
@@ -76,6 +80,9 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
     _weightCtrl.dispose();
     _goalCtrl.dispose();
     _restrictionsCtrl.dispose();
+    _injuriesCtrl.dispose();
+    _conditionsCtrl.dispose();
+    _medicationsCtrl.dispose();
     super.dispose();
   }
 
@@ -103,6 +110,10 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
           _fitnessLevel = (m['fitness_level'] ?? 'beginner').toString();
           _activityLevel = (m['activity_level'] ?? 'moderate').toString();
           _dietPref = (m['diet_preference'] ?? 'non_vegetarian').toString();
+          _injuriesCtrl.text = (m['injuries'] ?? '').toString();
+          _conditionsCtrl.text = (m['medical_conditions'] ?? '').toString();
+          _medicationsCtrl.text = (m['medications'] ?? '').toString();
+          _screeningUpdatedAt = m['health_screening_updated_at']?.toString();
         }
         _loading = false;
       });
@@ -122,7 +133,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
       _success = null;
     });
     try {
-      await ApiClient.instance.dio.patch(
+      final res = await ApiClient.instance.dio.patch(
         'me/',
         data: {
           'email': _emailCtrl.text.trim(),
@@ -136,12 +147,19 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
           'fitness_level': _fitnessLevel,
           'diet_preference': _dietPref,
           'dietary_restrictions': _restrictionsCtrl.text.trim(),
+          'injuries': _injuriesCtrl.text.trim(),
+          'medical_conditions': _conditionsCtrl.text.trim(),
+          'medications': _medicationsCtrl.text.trim(),
         },
       );
       if (!mounted) return;
+      final resData = res.data as Map<String, dynamic>?;
+      final updatedMember = resData?['member'] as Map<String, dynamic>?;
       setState(() {
         _saving = false;
-        _success = 'Profile updated successfully!';
+        _screeningUpdatedAt =
+            updatedMember?['health_screening_updated_at']?.toString() ?? _screeningUpdatedAt;
+        _success = 'Profile & health screening updated!';
       });
     } catch (e) {
       if (!mounted) return;
@@ -342,6 +360,46 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                       controller: _restrictionsCtrl,
                       decoration: const InputDecoration(
                         labelText: 'Dietary Restrictions / Allergies',
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Health Screening (AI Safety)',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.coralDark,
+                          ),
+                        ),
+                        if (_screeningUpdatedAt != null)
+                          const AppBadge(label: 'On File', tone: BadgeTone.green),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _injuriesCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Injuries / Joint Pain',
+                        hintText: 'e.g. Left knee ACL, lower back stiffness',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _conditionsCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Medical Conditions',
+                        hintText: 'e.g. Diabetes, hypertension, asthma',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _medicationsCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Current Medications',
+                        hintText: 'e.g. Metformin, BP medication',
                       ),
                     ),
                     const SizedBox(height: 18),

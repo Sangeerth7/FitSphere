@@ -97,6 +97,11 @@ class Member(models.Model):
         null=True,
     )
 
+    injuries = models.TextField(blank=True, default="")
+    medical_conditions = models.TextField(blank=True, default="")
+    medications = models.TextField(blank=True, default="")
+    health_screening_updated_at = models.DateTimeField(blank=True, null=True)
+
     assigned_trainer = models.ForeignKey(
         "Trainer",
         on_delete=models.SET_NULL,
@@ -792,4 +797,87 @@ class DietTemplate(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class CoachAdjustment(models.Model):
+    TRIGGER_CHOICES = [
+        ("weight_stall", "Weight Stall"),
+        ("attendance_drop", "Attendance Drop"),
+        ("both", "Weight Stall & Attendance Drop"),
+    ]
+    TYPE_CHOICES = [
+        ("calorie", "Calorie Adjustment"),
+        ("training_volume", "Training Volume Adjustment"),
+        ("both", "Calorie & Training Volume"),
+    ]
+    STATUS_CHOICES = [
+        ("pending", "Pending"),
+        ("approved", "Approved"),
+        ("rejected", "Rejected"),
+    ]
+
+    member = models.ForeignKey(
+        Member,
+        on_delete=models.CASCADE,
+        related_name="coach_adjustments",
+    )
+    trainer = models.ForeignKey(
+        Trainer,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="coach_adjustments",
+    )
+    week_start = models.DateField()
+    week_end = models.DateField()
+    trigger_reason = models.CharField(max_length=24, choices=TRIGGER_CHOICES)
+    adjustment_type = models.CharField(max_length=24, choices=TYPE_CHOICES)
+    current_calories = models.PositiveIntegerField(null=True, blank=True)
+    proposed_calories = models.PositiveIntegerField(null=True, blank=True)
+    current_weekly_sets = models.PositiveIntegerField(null=True, blank=True)
+    proposed_volume_delta_pct = models.IntegerField(default=0)
+    rationale = models.TextField()
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="pending")
+    trainer_notes = models.TextField(blank=True, default="")
+    reviewed_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="reviewed_coach_adjustments",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        unique_together = ("member", "week_start")
+
+    def __str__(self):
+        return f"{self.member.user.username} ({self.week_start}: {self.status})"
+
+
+class WeeklyCoachSummary(models.Model):
+    member = models.ForeignKey(
+        Member,
+        on_delete=models.CASCADE,
+        related_name="weekly_coach_summaries",
+    )
+    week_start = models.DateField()
+    week_end = models.DateField()
+    weight_start = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    weight_end = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    weight_delta = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    attendance_count = models.PositiveIntegerField(default=0)
+    target_sessions = models.PositiveIntegerField(default=3)
+    summary_text = models.TextField()
+    sent_notification = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-week_start", "-id"]
+        unique_together = ("member", "week_start")
+
+    def __str__(self):
+        return f"{self.member.user.username} week {self.week_start}"
 

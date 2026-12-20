@@ -15,6 +15,7 @@ import ActivityBars from "../../components/ui/ActivityBars";
 import { fetchAll } from "../../services/lists";
 import { getUsername } from "../../utils/auth";
 import { formatDate, titleCase } from "../../utils/response";
+import api from "../../services/api";
 
 function greeting() {
   const hour = new Date().getHours();
@@ -51,8 +52,10 @@ export default function MemberDashboard() {
       fetchAll("workouts/"),
       fetchAll("diet-plans/"),
       fetchAll("attendance/"),
+      fetchAll("coach/summaries/").catch(() => []),
+      api.get("me/").then((r) => r.data?.member).catch(() => null),
     ])
-      .then(([enrollments, workouts, diets, attendance]) => {
+      .then(([enrollments, workouts, diets, attendance, summaries, memberProfile]) => {
         if (!active) return;
         const activePlan = enrollments.find((item) => item.status === "active") || enrollments[0];
         const present = attendance.filter((item) => item.status === "present").length;
@@ -62,10 +65,12 @@ export default function MemberDashboard() {
           diet: diets[0],
           visits: present,
           attendance,
+          coachSummary: summaries[0] || null,
+          memberProfile,
         });
       })
       .catch(() => active && setError("Your dashboard could not be loaded."))
-      .finally(() => active && setData((current) => current || { plan: null, workout: null, diet: null, visits: 0, attendance: [] }));
+      .finally(() => active && setData((current) => current || { plan: null, workout: null, diet: null, visits: 0, attendance: [], coachSummary: null, memberProfile: null }));
     return () => {
       active = false;
     };
@@ -103,6 +108,30 @@ export default function MemberDashboard() {
       </div>
 
       <Alert>{error}</Alert>
+
+      {data?.coachSummary && (
+        <div className="rounded-3xl border border-[#bde2dc] bg-gradient-to-r from-[#e3f4f1] via-[#fbf7f2] to-[#fdece6] p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#1d6e64]">
+              Weekly AI Coach Summary ({formatDate(data.coachSummary.week_start)} – {formatDate(data.coachSummary.week_end)})
+            </p>
+            <span className="rounded-full bg-white/90 px-3 py-0.5 text-xs font-bold text-[#162623]">
+              {data.coachSummary.attendance_count}/{data.coachSummary.target_sessions} sessions
+              {data.coachSummary.weight_delta != null ? ` · ${Number(data.coachSummary.weight_delta) > 0 ? "+" : ""}${data.coachSummary.weight_delta} kg` : ""}
+            </span>
+          </div>
+          <p className="mt-2 text-sm leading-6 text-[#162623]">{data.coachSummary.summary_text}</p>
+        </div>
+      )}
+
+      {data?.memberProfile && !data.memberProfile.health_screening_updated_at && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-sm text-amber-900">
+          <span>Complete your Health Screening (injuries, medical conditions, medications) so AI &amp; trainers adapt your plans safely.</span>
+          <Link to="/member/profile" className="font-bold text-[#1d6e64] hover:underline">
+            Complete screening →
+          </Link>
+        </div>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard icon={FiCreditCard} label="Membership Status" value={data ? titleCase(data.plan?.status || "None") : undefined} />

@@ -8,6 +8,7 @@ from .views import (
     AnnouncementViewSet,
     AttendanceViewSet,
     ChangePasswordView,
+    CoachAdjustmentViewSet,
     CoachMessageViewSet,
     DietPlanViewSet,
     DietTemplateViewSet,
@@ -29,6 +30,7 @@ from .views import (
     SessionBookingViewSet,
     TrainerDetailView,
     TrainerListCreateView,
+    WeeklyCoachSummaryViewSet,
     WorkoutPlanViewSet,
     WorkoutTemplateViewSet,
 )
@@ -50,6 +52,8 @@ router.register(r"bookings", SessionBookingViewSet, basename="bookings")
 router.register(r"coach-messages", CoachMessageViewSet, basename="coach-messages")
 router.register(r"workout-templates", WorkoutTemplateViewSet, basename="workout-templates")
 router.register(r"diet-templates", DietTemplateViewSet, basename="diet-templates")
+router.register(r"coach/adjustments", CoachAdjustmentViewSet, basename="coach-adjustments")
+router.register(r"coach/summaries", WeeklyCoachSummaryViewSet, basename="coach-summaries")
 
 urlpatterns = [
     path("register/", RegisterView.as_view(), name="register"),
