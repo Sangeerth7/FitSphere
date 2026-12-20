@@ -22,6 +22,8 @@ from .models import (
 	DietMeal,
 	DietPlan,
 	Exercise,
+	FoodItem,
+	MealLog,
 	Member,
 	MembershipEnrollment,
 	MembershipPlan,
@@ -2116,6 +2118,74 @@ class AdaptiveAICoachTests(TestCase):
 		sum_res = self.client.get("/api/accounts/coach/summaries/")
 		self.assertEqual(sum_res.status_code, 200)
 		self.assertEqual(sum_res.data["count"], 1)
+
+
+class NutritionLoggingTests(TestCase):
+	def setUp(self):
+		self.client = APIClient()
+		self.member_user = get_user_model().objects.create_user(
+			username="nutri-member",
+			password="StrongPassword123!",
+			role="member",
+		)
+		self.member = Member.objects.create(
+			user=self.member_user,
+			age=28,
+			height=172,
+			weight=74,
+			gender="male",
+			goal="maintenance",
+			activity_level="moderate",
+			fitness_level="intermediate",
+			diet_preference="non_vegetarian",
+		)
+		self.plan = DietPlan.objects.create(
+			member=self.member,
+			name="Kerala Balanced Plan",
+			goal="maintenance",
+			calories_target=2000,
+		)
+
+	def test_kerala_indian_foods_seeded_and_meal_log_daily_summary(self):
+		self.assertGreaterEqual(FoodItem.objects.count(), 25)
+		self.client.force_authenticate(user=self.member_user)
+
+		foods_res = self.client.get("/api/accounts/foods/", {"search": "Puttu"})
+		self.assertEqual(foods_res.status_code, 200)
+		self.assertGreaterEqual(foods_res.data["count"], 1)
+		puttu_id = foods_res.data["results"][0]["id"]
+
+		log1 = self.client.post(
+			"/api/accounts/meal-logs/",
+			{"food_item": puttu_id, "meal_type": "breakfast", "servings": "1.50"},
+			format="json",
+		)
+		self.assertEqual(log1.status_code, 201)
+		self.assertEqual(log1.data["diet_plan"], self.plan.id)
+		self.assertEqual(log1.data["calories"], 570)
+
+		log2 = self.client.post(
+			"/api/accounts/meal-logs/",
+			{
+				"meal_type": "lunch",
+				"food_name": "Custom Grilled Fish Bowl",
+				"calories": 430,
+				"protein_g": "35.0",
+				"carbs_g": "40.0",
+				"fats_g": "12.0",
+			},
+			format="json",
+		)
+		self.assertEqual(log2.status_code, 201)
+
+		summary = self.client.get("/api/accounts/meal-logs/daily-summary/")
+		self.assertEqual(summary.status_code, 200)
+		self.assertEqual(summary.data["planned"]["calories"], 2000)
+		self.assertEqual(summary.data["eaten"]["calories"], 1000)
+		self.assertEqual(summary.data["remaining"]["calories"], 1000)
+		self.assertEqual(summary.data["adherence_pct"], 50)
+		self.assertEqual(len(summary.data["logs"]), 2)
+
 
 
 

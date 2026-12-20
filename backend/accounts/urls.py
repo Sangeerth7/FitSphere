@@ -13,11 +13,13 @@ from .views import (
     DietPlanViewSet,
     DietTemplateViewSet,
     ExerciseViewSet,
+    FoodItemViewSet,
     GenerateDietPlanView,
     GenerateWorkoutPlanView,
     GymSessionViewSet,
     LoginView,
     MeView,
+    MealLogViewSet,
     MemberViewSet,
     MembershipEnrollmentViewSet,
     MembershipPlanViewSet,
@@ -54,6 +56,8 @@ router.register(r"workout-templates", WorkoutTemplateViewSet, basename="workout-
 router.register(r"diet-templates", DietTemplateViewSet, basename="diet-templates")
 router.register(r"coach/adjustments", CoachAdjustmentViewSet, basename="coach-adjustments")
 router.register(r"coach/summaries", WeeklyCoachSummaryViewSet, basename="coach-summaries")
+router.register(r"foods", FoodItemViewSet, basename="foods")
+router.register(r"meal-logs", MealLogViewSet, basename="meal-logs")
 
 urlpatterns = [
     path("register/", RegisterView.as_view(), name="register"),

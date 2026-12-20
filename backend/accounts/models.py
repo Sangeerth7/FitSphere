@@ -881,3 +881,70 @@ class WeeklyCoachSummary(models.Model):
     def __str__(self):
         return f"{self.member.user.username} week {self.week_start}"
 
+
+class FoodItem(models.Model):
+    CATEGORY_CHOICES = [
+        ("kerala", "Kerala"),
+        ("indian", "Indian"),
+        ("protein", "Protein"),
+        ("snack", "Snack"),
+        ("beverage", "Beverage"),
+        ("fruit", "Fruit"),
+    ]
+
+    name = models.CharField(max_length=120, unique=True)
+    category = models.CharField(max_length=24, choices=CATEGORY_CHOICES, default="kerala")
+    serving_description = models.CharField(max_length=80, default="1 serving")
+    calories = models.PositiveIntegerField()
+    protein_g = models.DecimalField(max_digits=6, decimal_places=1, default=Decimal("0.0"))
+    carbs_g = models.DecimalField(max_digits=6, decimal_places=1, default=Decimal("0.0"))
+    fats_g = models.DecimalField(max_digits=6, decimal_places=1, default=Decimal("0.0"))
+    is_vegetarian = models.BooleanField(default=True)
+    is_custom = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name", "id"]
+
+    def __str__(self):
+        return f"{self.name} ({self.calories} kcal)"
+
+
+class MealLog(models.Model):
+    member = models.ForeignKey(
+        Member,
+        on_delete=models.CASCADE,
+        related_name="meal_logs",
+    )
+    diet_plan = models.ForeignKey(
+        DietPlan,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="meal_logs",
+    )
+    food_item = models.ForeignKey(
+        FoodItem,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="meal_logs",
+    )
+    logged_date = models.DateField(default=timezone.localdate)
+    meal_type = models.CharField(max_length=30, choices=DietMeal.MEAL_TYPE_CHOICES, default="breakfast")
+    food_name = models.CharField(max_length=160)
+    quantity = models.CharField(max_length=80, default="1 serving")
+    servings = models.DecimalField(max_digits=4, decimal_places=2, default=Decimal("1.00"))
+    calories = models.PositiveIntegerField(default=0)
+    protein_g = models.DecimalField(max_digits=6, decimal_places=1, default=Decimal("0.0"))
+    carbs_g = models.DecimalField(max_digits=6, decimal_places=1, default=Decimal("0.0"))
+    fats_g = models.DecimalField(max_digits=6, decimal_places=1, default=Decimal("0.0"))
+    notes = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-logged_date", "-id"]
+
+    def __str__(self):
+        return f"{self.member.user.username}: {self.food_name} ({self.calories} kcal)"
+

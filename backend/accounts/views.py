@@ -34,7 +34,9 @@ from .models import (
     DietPlan,
     DietTemplate,
     Exercise,
+    FoodItem,
     GymSession,
+    MealLog,
     Member,
     MembershipEnrollment,
     MembershipPlan,
@@ -57,8 +59,10 @@ from .serializers import (
     DietPlanSerializer,
     DietTemplateSerializer,
     ExerciseSerializer,
+    FoodItemSerializer,
     GymSessionSerializer,
     LoginSerializer,
+    MealLogSerializer,
     MemberSerializer,
     MembershipEnrollmentSerializer,
     MembershipPlanSerializer,
@@ -2280,3 +2284,133 @@ class WeeklyCoachSummaryViewSet(viewsets.ReadOnlyModelViewSet):
             trainer = _related(user, "trainer_profile")
             return qs.filter(member__assigned_trainer=trainer) if trainer else qs.none()
         return qs
+
+
+class FoodItemViewSet(viewsets.ModelViewSet):
+    serializer_class = FoodItemSerializer
+    filter_backends = [filters.SearchFilter, DjangoFilterBackend]
+    search_fields = ["name", "serving_description"]
+    filterset_fields = ["category", "is_vegetarian"]
+
+    def get_permissions(self):
+        return [IsAuthenticated()]
+
+    def get_queryset(self):
+        return FoodItem.objects.all().order_by("name", "id")
+
+    def perform_create(self, serializer):
+        serializer.save(is_custom=True)
+
+
+class MealLogViewSet(viewsets.ModelViewSet):
+    serializer_class = MealLogSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        qs = MealLog.objects.select_related(
+            "member__user", "diet_plan", "food_item"
+        ).order_by("-logged_date", "-id")
+        user = self.request.user
+        if user.role == "member":
+            qs = qs.filter(member__user=user)
+        elif user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            qs = qs.filter(member__assigned_trainer=trainer) if trainer else qs.none()
+        else:
+            member_id = self.request.query_params.get("member")
+            if member_id:
+                qs = qs.filter(member_id=member_id)
+        date_param = self.request.query_params.get("date")
+        if date_param:
+            qs = qs.filter(logged_date=date_param)
+        return qs
+
+    def perform_create(self, serializer):
+        user = self.request.user
+        member = serializer.validated_data.get("member")
+        if user.role == "member":
+            profile = _related(user, "member_profile")
+            if profile is None or (member is not None and member.id != profile.id):
+                raise PermissionDenied("You can only log meals for your own profile.")
+            member = profile
+        elif member is None:
+            raise ValidationError({"member": "Member is required."})
+        elif user.role == "trainer" and not _trainer_owns_member(user, member):
+            raise PermissionDenied("You can only log meals for assigned members.")
+
+        diet_plan = serializer.validated_data.get("diet_plan")
+        if diet_plan is None:
+            diet_plan = DietPlan.objects.filter(member=member).order_by("-created_at", "-id").first()
+        serializer.save(member=member, diet_plan=diet_plan)
+
+    def perform_destroy(self, instance):
+        user = self.request.user
+        if user.role == "member" and instance.member.user_id != user.id:
+            raise PermissionDenied("You can only delete your own meal logs.")
+        if user.role == "trainer" and not _trainer_owns_member(user, instance.member):
+            raise PermissionDenied("You can only delete logs for assigned members.")
+        instance.delete()
+
+    @action(detail=False, methods=["get"], url_path="daily-summary")
+    def daily_summary(self, request):
+        date_raw = (request.query_params.get("date") or "").strip()
+        if date_raw:
+            try:
+                target_date = date.fromisoformat(date_raw)
+            except ValueError as exc:
+                raise ValidationError({"date": "Use YYYY-MM-DD."}) from exc
+        else:
+            target_date = timezone.localdate()
+
+        member_obj = None
+        if request.user.role == "member":
+            member_obj = _related(request.user, "member_profile")
+        elif request.query_params.get("member"):
+            member_obj = Member.objects.filter(pk=request.query_params["member"]).first()
+            if request.user.role == "trainer" and member_obj and not _trainer_owns_member(request.user, member_obj):
+                raise PermissionDenied("You can only view summaries for assigned members.")
+
+        active_plan = (
+            DietPlan.objects.filter(member=member_obj).prefetch_related("meals").order_by("-created_at", "-id").first()
+            if member_obj
+            else None
+        )
+        planned_cal = int(active_plan.calories_target) if (active_plan and active_plan.calories_target) else 2000
+        planned = {
+            "diet_plan_id": active_plan.id if active_plan else None,
+            "diet_plan_name": active_plan.name if active_plan else None,
+            "calories": planned_cal,
+            "carbs_g": round((planned_cal * 0.45) / 4),
+            "protein_g": round((planned_cal * 0.30) / 4),
+            "fats_g": round((planned_cal * 0.25) / 9),
+            "meals_planned_count": active_plan.meals.count() if active_plan else 0,
+        }
+
+        logs_qs = self.get_queryset().filter(logged_date=target_date)
+        if member_obj is not None:
+            logs_qs = logs_qs.filter(member=member_obj)
+        logs = list(logs_qs)
+        eaten_cal = sum(log.calories for log in logs)
+        eaten_protein = round(float(sum(log.protein_g for log in logs)), 1)
+        eaten_carbs = round(float(sum(log.carbs_g for log in logs)), 1)
+        eaten_fats = round(float(sum(log.fats_g for log in logs)), 1)
+
+        return Response({
+            "date": target_date.isoformat(),
+            "planned": planned,
+            "eaten": {
+                "calories": eaten_cal,
+                "protein_g": eaten_protein,
+                "carbs_g": eaten_carbs,
+                "fats_g": eaten_fats,
+                "meals_logged_count": len(logs),
+            },
+            "remaining": {
+                "calories": planned_cal - eaten_cal,
+                "protein_g": round(planned["protein_g"] - eaten_protein, 1),
+                "carbs_g": round(planned["carbs_g"] - eaten_carbs, 1),
+                "fats_g": round(planned["fats_g"] - eaten_fats, 1),
+            },
+            "adherence_pct": min(200, round((eaten_cal / planned_cal) * 100)) if planned_cal > 0 else 0,
+            "logs": MealLogSerializer(logs, many=True).data,
+        })

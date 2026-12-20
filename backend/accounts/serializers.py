@@ -20,7 +20,9 @@ from .models import (
     DietPlan,
     DietTemplate,
     Exercise,
+    FoodItem,
     GymSession,
+    MealLog,
     Member,
     MembershipEnrollment,
     MembershipPlan,
@@ -1038,3 +1040,79 @@ class WeeklyCoachSummarySerializer(serializers.ModelSerializer):
             "created_at",
         ]
         read_only_fields = fields
+
+
+class FoodItemSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = FoodItem
+        fields = [
+            "id",
+            "name",
+            "category",
+            "serving_description",
+            "calories",
+            "protein_g",
+            "carbs_g",
+            "fats_g",
+            "is_vegetarian",
+            "is_custom",
+            "created_at",
+        ]
+        read_only_fields = ["is_custom", "created_at"]
+
+
+class MealLogSerializer(serializers.ModelSerializer):
+    member_name = serializers.CharField(source="member.user.username", read_only=True)
+    diet_plan_name = serializers.CharField(source="diet_plan.name", read_only=True, default="")
+    food_item_name = serializers.CharField(source="food_item.name", read_only=True, default="")
+
+    class Meta:
+        model = MealLog
+        fields = [
+            "id",
+            "member",
+            "member_name",
+            "diet_plan",
+            "diet_plan_name",
+            "food_item",
+            "food_item_name",
+            "logged_date",
+            "meal_type",
+            "food_name",
+            "quantity",
+            "servings",
+            "calories",
+            "protein_g",
+            "carbs_g",
+            "fats_g",
+            "notes",
+            "created_at",
+        ]
+        read_only_fields = ["created_at"]
+        extra_kwargs = {
+            "member": {"required": False},
+            "food_name": {"required": False, "allow_blank": True},
+        }
+
+    def validate(self, attrs):
+        food_item = attrs.get("food_item") or getattr(self.instance, "food_item", None)
+        servings = attrs.get("servings", getattr(self.instance, "servings", Decimal("1.00")))
+        if servings <= 0:
+            raise serializers.ValidationError({"servings": "Servings must be greater than zero."})
+        if food_item is not None:
+            if not (attrs.get("food_name") or "").strip():
+                attrs["food_name"] = food_item.name
+            if not (attrs.get("quantity") or "").strip():
+                attrs["quantity"] = (
+                    food_item.serving_description
+                    if servings == Decimal("1.00")
+                    else f"{servings} x {food_item.serving_description}"
+                )
+            if "calories" not in attrs:
+                attrs["calories"] = int(round(Decimal(food_item.calories) * servings))
+            for macro in ("protein_g", "carbs_g", "fats_g"):
+                if macro not in attrs:
+                    attrs[macro] = (Decimal(getattr(food_item, macro)) * servings).quantize(Decimal("0.1"))
+        elif not (attrs.get("food_name") or getattr(self.instance, "food_name", "")).strip():
+            raise serializers.ValidationError({"food_name": "Provide a food item or custom food name."})
+        return attrs
