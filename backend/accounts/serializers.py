@@ -20,6 +20,7 @@ from .models import (
     DietPlan,
     DietTemplate,
     Exercise,
+    Expense,
     FoodItem,
     GymSession,
     MealLog,
@@ -425,9 +426,19 @@ class MembershipEnrollmentSerializer(serializers.ModelSerializer):
             "due_amount",
             "renewed_from",
             "status",
+            "frozen_from",
+            "frozen_until",
+            "freeze_reason",
             "created_at",
         ]
-        read_only_fields = ["end_date", "renewed_from", "created_at"]
+        read_only_fields = [
+            "end_date",
+            "renewed_from",
+            "frozen_from",
+            "frozen_until",
+            "freeze_reason",
+            "created_at",
+        ]
 
     def validate(self, attrs):
         request = self.context.get("request")
@@ -1117,3 +1128,22 @@ class MealLogSerializer(serializers.ModelSerializer):
         elif not (attrs.get("food_name") or getattr(self.instance, "food_name", "")).strip():
             raise serializers.ValidationError({"food_name": "Provide a food item or custom food name."})
         return attrs
+
+
+class ExpenseSerializer(serializers.ModelSerializer):
+    recorded_by_name = serializers.CharField(source="recorded_by.username", read_only=True, default="")
+
+    class Meta:
+        model = Expense
+        fields = [
+            "id",
+            "title",
+            "category",
+            "amount",
+            "expense_date",
+            "notes",
+            "recorded_by",
+            "recorded_by_name",
+            "created_at",
+        ]
+        read_only_fields = ["recorded_by", "created_at"]

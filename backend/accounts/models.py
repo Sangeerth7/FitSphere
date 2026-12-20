@@ -195,6 +195,7 @@ class MembershipEnrollment(models.Model):
     STATUS_CHOICES = [
         ("pending_payment", "Pending Payment"),
         ("active", "Active"),
+        ("frozen", "Frozen"),
         ("expired", "Expired"),
         ("cancelled", "Cancelled"),
     ]
@@ -241,6 +242,9 @@ class MembershipEnrollment(models.Model):
         choices=STATUS_CHOICES,
         default="pending_payment"
     )
+    frozen_from = models.DateField(null=True, blank=True)
+    frozen_until = models.DateField(null=True, blank=True)
+    freeze_reason = models.CharField(max_length=200, blank=True, default="")
 
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -948,4 +952,40 @@ class MealLog(models.Model):
 
     def __str__(self):
         return f"{self.member.user.username}: {self.food_name} ({self.calories} kcal)"
+
+
+class Expense(models.Model):
+    CATEGORY_CHOICES = [
+        ("rent", "Rent & Facility"),
+        ("salaries", "Staff & Trainer Salaries"),
+        ("equipment", "Equipment & Repairs"),
+        ("utilities", "Electricity & Utilities"),
+        ("marketing", "Marketing"),
+        ("maintenance", "Cleaning & Maintenance"),
+        ("other", "Other"),
+    ]
+
+    title = models.CharField(max_length=120)
+    category = models.CharField(max_length=24, choices=CATEGORY_CHOICES, default="other")
+    amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        validators=[MinValueValidator(1)],
+    )
+    expense_date = models.DateField(default=timezone.localdate)
+    notes = models.TextField(blank=True, default="")
+    recorded_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="recorded_expenses",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-expense_date", "-id"]
+
+    def __str__(self):
+        return f"{self.title} (₹{self.amount})"
 

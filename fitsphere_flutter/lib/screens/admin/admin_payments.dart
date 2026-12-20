@@ -15,13 +15,18 @@ class AdminPaymentsScreen extends StatefulWidget {
 class _AdminPaymentsScreenState extends State<AdminPaymentsScreen> {
   static const List<String> _filters = ['all', 'pending', 'paid', 'failed'];
   static const List<String> _methods = ['upi', 'card', 'cash'];
+  static const List<String> _expenseCats = ['rent', 'salaries', 'equipment', 'utilities', 'maintenance', 'other'];
 
   bool _loading = true;
+  String _section = 'payments';
   String _filter = 'all';
   String? _error;
   String? _message;
   List<Map<String, dynamic>> _payments = [];
   List<Map<String, dynamic>> _enrollments = [];
+  List<Map<String, dynamic>> _dues = [];
+  List<Map<String, dynamic>> _expenses = [];
+  Map<String, dynamic>? _cashflow;
 
   @override
   void initState() {
@@ -38,11 +43,22 @@ class _AdminPaymentsScreenState extends State<AdminPaymentsScreen> {
       final results = await Future.wait([
         ApiClient.instance.fetchAll('payments/'),
         ApiClient.instance.fetchAll('enrollments/'),
+        ApiClient.instance.dio.get('payments/pending-dues/'),
+        ApiClient.instance.fetchAll('expenses/'),
+        ApiClient.instance.dio.get('expenses/income-vs-expense/?months=6'),
       ]);
       if (!mounted) return;
+      final duesData = (results[2] as dynamic).data as Map<String, dynamic>? ?? {};
+      final flowData = (results[4] as dynamic).data as Map<String, dynamic>? ?? {};
       setState(() {
-        _payments = results[0];
-        _enrollments = results[1];
+        _payments = results[0] as List<Map<String, dynamic>>;
+        _enrollments = results[1] as List<Map<String, dynamic>>;
+        _dues = ((duesData['results'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        _expenses = results[3] as List<Map<String, dynamic>>;
+        _cashflow = flowData;
         _loading = false;
       });
     } catch (e) {
@@ -54,14 +70,14 @@ class _AdminPaymentsScreenState extends State<AdminPaymentsScreen> {
     }
   }
 
-  Future<void> _openRecordSheet() async {
+  Future<void> _openRecordSheet({int? preselectedEnrollmentId, String? prefillAmount}) async {
     if (_enrollments.isEmpty) {
       setState(() => _error = 'Create an enrollment before recording a payment.');
       return;
     }
 
-    var enrollmentId = _enrollments.first['id'] as int;
-    final initialDue = _enrollments.first['due_amount'] ?? _enrollments.first['total_amount'] ?? '';
+    var enrollmentId = preselectedEnrollmentId ?? (_enrollments.first['id'] as int);
+    final initialDue = prefillAmount ?? _enrollments.first['due_amount'] ?? _enrollments.first['total_amount'] ?? '';
     final amountCtrl = TextEditingController(text: initialDue.toString());
     final notesCtrl = TextEditingController();
     var method = 'upi';
@@ -293,6 +309,142 @@ class _AdminPaymentsScreenState extends State<AdminPaymentsScreen> {
     }
   }
 
+  Future<void> _openExpenseSheet() async {
+    final titleCtrl = TextEditingController();
+    final amountCtrl = TextEditingController();
+    final dateCtrl = TextEditingController(
+      text: DateTime.now().toIso8601String().split('T').first,
+    );
+    final notesCtrl = TextEditingController();
+    var category = 'rent';
+    var saving = false;
+    String? modalError;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                20,
+                20,
+                MediaQuery.of(ctx).viewInsets.bottom + 24,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('Log Gym Expense', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 10),
+                  TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Title *')),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: amountCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(labelText: 'Amount (INR) *'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: dateCtrl,
+                          decoration: const InputDecoration(labelText: 'Date (YYYY-MM-DD)'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: _expenseCats.map((c) {
+                      return ChoiceChip(
+                        label: Text(titleCase(c)),
+                        selected: category == c,
+                        onSelected: (_) => setSheetState(() => category = c),
+                        selectedColor: AppColors.coralLight,
+                        showCheckmark: false,
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: 'Notes')),
+                  if (modalError != null) ...[
+                    const SizedBox(height: 8),
+                    StatusBanner(message: modalError!, isError: true),
+                  ],
+                  const SizedBox(height: 14),
+                  ElevatedButton(
+                    onPressed: saving
+                        ? null
+                        : () async {
+                            final amt = double.tryParse(amountCtrl.text.trim());
+                            if (titleCtrl.text.trim().isEmpty || amt == null || amt <= 0) {
+                              setSheetState(() => modalError = 'Enter title and valid amount.');
+                              return;
+                            }
+                            setSheetState(() => saving = true);
+                            try {
+                              await ApiClient.instance.dio.post(
+                                'expenses/',
+                                data: {
+                                  'title': titleCtrl.text.trim(),
+                                  'category': category,
+                                  'amount': amt.toStringAsFixed(2),
+                                  'expense_date': dateCtrl.text.trim(),
+                                  'notes': notesCtrl.text.trim(),
+                                },
+                              );
+                              if (!ctx.mounted) return;
+                              Navigator.pop(ctx);
+                              if (!mounted) return;
+                              setState(() => _message = 'Expense saved!');
+                              await _loadData();
+                            } catch (e) {
+                              setSheetState(() {
+                                saving = false;
+                                modalError = errorText(e, 'Could not save expense.');
+                              });
+                            }
+                          },
+                    child: Text(saving ? 'Saving...' : 'Save Expense'),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    titleCtrl.dispose();
+    amountCtrl.dispose();
+    dateCtrl.dispose();
+    notesCtrl.dispose();
+  }
+
+  Future<void> _deleteExpense(int id) async {
+    try {
+      await ApiClient.instance.dio.delete('expenses/$id/');
+      if (!mounted) return;
+      setState(() => _message = 'Expense deleted.');
+      await _loadData();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = errorText(e, 'Could not delete expense.'));
+    }
+  }
+
   Future<void> _deletePayment(Map<String, dynamic> p) async {
     try {
       await ApiClient.instance.dio.delete('payments/${p['id']}/');
@@ -327,9 +479,9 @@ class _AdminPaymentsScreenState extends State<AdminPaymentsScreen> {
             title: 'Payments',
             subtitle: 'Approve pending member payments, record cash/UPI & receipts',
             trailing: ElevatedButton.icon(
-              onPressed: _openRecordSheet,
+              onPressed: () => _section == 'expenses' ? _openExpenseSheet() : _openRecordSheet(),
               icon: const Icon(Icons.add, size: 18),
-              label: const Text('Record'),
+              label: Text(_section == 'expenses' ? 'Expense' : 'Record'),
               style: ElevatedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 minimumSize: Size.zero,
@@ -369,6 +521,181 @@ class _AdminPaymentsScreenState extends State<AdminPaymentsScreen> {
             ],
           ),
           const SizedBox(height: 14),
+          if (_cashflow != null) ...[
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          '6M Income vs Expense',
+                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
+                        ),
+                        AppBadge(
+                          label: 'Net ${formatCurrency(_cashflow!['net_profit'] ?? 0)}',
+                          tone: BadgeTone.green,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Income ${formatCurrency(_cashflow!['total_income'] ?? 0)} · Expense ${formatCurrency(_cashflow!['total_expense'] ?? 0)}',
+                      style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                    ),
+                    const SizedBox(height: 10),
+                    Builder(
+                      builder: (_) {
+                        final series = ((_cashflow!['series'] as List?) ?? const [])
+                            .whereType<Map>()
+                            .map((e) => Map<String, dynamic>.from(e))
+                            .toList();
+                        var maxVal = 1.0;
+                        for (final s in series) {
+                          final inc = asDouble(s['income']);
+                          final exp = asDouble(s['expense']);
+                          if (inc > maxVal) maxVal = inc;
+                          if (exp > maxVal) maxVal = exp;
+                        }
+                        return Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: series.map((s) {
+                            final incH = (asDouble(s['income']) / maxVal * 64).clamp(4.0, 64.0);
+                            final expH = (asDouble(s['expense']) / maxVal * 64).clamp(4.0, 64.0);
+                            return Column(
+                              children: [
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Container(
+                                      width: 10,
+                                      height: incH,
+                                      decoration: BoxDecoration(
+                                        color: AppColors.primary,
+                                        borderRadius: BorderRadius.circular(3),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 3),
+                                    Container(
+                                      width: 10,
+                                      height: expH,
+                                      decoration: BoxDecoration(
+                                        color: AppColors.coral,
+                                        borderRadius: BorderRadius.circular(3),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  (s['month'] ?? '').toString().length >= 7
+                                      ? s['month'].toString().substring(2)
+                                      : '',
+                                  style: const TextStyle(fontSize: 10.5, color: AppColors.textMuted),
+                                ),
+                              ],
+                            );
+                          }).toList(),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          Wrap(
+            spacing: 8,
+            children: [
+              ChoiceChip(
+                label: Text('Payments (${_payments.length})'),
+                selected: _section == 'payments',
+                onSelected: (_) => setState(() => _section = 'payments'),
+                selectedColor: AppColors.primaryLight,
+                showCheckmark: false,
+              ),
+              ChoiceChip(
+                label: Text('Pending Dues (${_dues.length})'),
+                selected: _section == 'dues',
+                onSelected: (_) => setState(() => _section = 'dues'),
+                selectedColor: AppColors.amberBg,
+                showCheckmark: false,
+              ),
+              ChoiceChip(
+                label: Text('Expenses (${_expenses.length})'),
+                selected: _section == 'expenses',
+                onSelected: (_) => setState(() => _section = 'expenses'),
+                selectedColor: AppColors.coralLight,
+                showCheckmark: false,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (_section == 'dues') ...[
+            if (_dues.isEmpty)
+              const EmptyCard(
+                icon: Icons.check_circle_outline,
+                title: 'No Pending Dues',
+                description: 'All active and pending enrollments are settled.',
+              )
+            else
+              ..._dues.map((d) {
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Card(
+                    child: ListTile(
+                      title: Text(
+                        '${d['member_name']} · ${d['plan_name']}',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      subtitle: Text(
+                        'Paid ${formatCurrency(d['paid_amount'])} / ${formatCurrency(d['total_amount'])} · Due ${formatCurrency(d['due_amount'])}',
+                      ),
+                      trailing: ElevatedButton(
+                        onPressed: () => _openRecordSheet(
+                          preselectedEnrollmentId: d['enrollment_id'] as int,
+                          prefillAmount: d['due_amount']?.toString(),
+                        ),
+                        child: const Text('Pay Due'),
+                      ),
+                    ),
+                  ),
+                );
+              }),
+          ] else if (_section == 'expenses') ...[
+            if (_expenses.isEmpty)
+              const EmptyCard(
+                icon: Icons.account_balance_wallet_outlined,
+                title: 'No Expenses Logged',
+                description: 'Tap + Expense above to track rent, salaries, equipment & utilities.',
+              )
+            else
+              ..._expenses.map((ex) {
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Card(
+                    child: ListTile(
+                      title: Text(
+                        '${ex['title']} (${formatCurrency(ex['amount'])})',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        '${titleCase(ex['category']?.toString())} · ${formatDate(ex['expense_date']?.toString())}',
+                      ),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.delete_outline, color: AppColors.rose),
+                        onPressed: () => _deleteExpense(ex['id'] as int),
+                      ),
+                    ),
+                  ),
+                );
+              }),
+          ] else ...[
           SizedBox(
             height: 38,
             child: ListView.separated(
@@ -497,6 +824,7 @@ class _AdminPaymentsScreenState extends State<AdminPaymentsScreen> {
                 ),
               );
             }),
+          ],
         ],
       ),
     );

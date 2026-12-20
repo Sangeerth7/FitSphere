@@ -22,6 +22,7 @@ from .models import (
 	DietMeal,
 	DietPlan,
 	Exercise,
+	Expense,
 	FoodItem,
 	MealLog,
 	Member,
@@ -2252,6 +2253,122 @@ class RetentionDashboardTests(TestCase):
 		self.assertTrue(
 			Notification.objects.filter(recipient=self.member_user, title="Happy Birthday from FitSphere!").exists()
 		)
+
+
+class SubscriptionFreezeAndFinanceTests(TestCase):
+	def setUp(self):
+		self.client = APIClient()
+		self.admin_user = get_user_model().objects.create_user(
+			username="fin-admin",
+			password="StrongPassword123!",
+			role="admin",
+		)
+		self.member_user = get_user_model().objects.create_user(
+			username="fin-member",
+			password="StrongPassword123!",
+			role="member",
+		)
+		self.member = Member.objects.create(user=self.member_user)
+		self.plan = MembershipPlan.objects.create(
+			name="Pro Plan",
+			price=Decimal("1000.00"),
+			duration_months=1,
+			active=True,
+		)
+		self.today = timezone.localdate()
+		self.enrollment = MembershipEnrollment.objects.create(
+			member=self.member,
+			plan=self.plan,
+			start_date=self.today - timedelta(days=5),
+			end_date=self.today + timedelta(days=25),
+			discount_amount=Decimal("0.00"),
+			gst_rate=Decimal("18.00"),
+			status="active",
+		)
+
+	def test_fixed_and_open_ended_freeze_blocks_qr_checkin_and_extends_end_date(self):
+		self.client.force_authenticate(user=self.admin_user)
+		freeze_res = self.client.post(
+			f"/api/accounts/enrollments/{self.enrollment.id}/freeze/",
+			{
+				"frozen_from": self.today.isoformat(),
+				"frozen_until": (self.today + timedelta(days=5)).isoformat(),
+				"reason": "Travel",
+			},
+			format="json",
+		)
+		self.assertEqual(freeze_res.status_code, 200)
+		self.assertEqual(freeze_res.data["status"], "frozen")
+
+		blocked_qr = self.client.post(
+			"/api/accounts/attendance/qr-scan/",
+			{"qr_code": f"FITSPHERE-MEMBER:{self.member.qr_token}"},
+			format="json",
+		)
+		self.assertEqual(blocked_qr.status_code, 400)
+		self.assertIn("frozen", str(blocked_qr.data).lower())
+
+		unfreeze_res = self.client.post(f"/api/accounts/enrollments/{self.enrollment.id}/unfreeze/")
+		self.assertEqual(unfreeze_res.status_code, 200)
+		self.assertEqual(unfreeze_res.data["status"], "active")
+		self.enrollment.refresh_from_db()
+		self.assertGreater(self.enrollment.end_date, self.today + timedelta(days=25))
+
+		open_freeze = self.client.post(
+			f"/api/accounts/enrollments/{self.enrollment.id}/freeze/",
+			{"reason": "Injury break"},
+			format="json",
+		)
+		self.assertEqual(open_freeze.status_code, 200)
+		self.assertIsNone(open_freeze.data["frozen_until"])
+
+		blocked_open = self.client.post(
+			"/api/accounts/attendance/qr-scan/",
+			{"qr_code": f"FITSPHERE-MEMBER:{self.member.qr_token}"},
+			format="json",
+		)
+		self.assertEqual(blocked_open.status_code, 400)
+
+	def test_pending_dues_partial_payments_and_income_vs_expense(self):
+		self.client.force_authenticate(user=self.admin_user)
+		self.enrollment.status = "pending_payment"
+		self.enrollment.save(update_fields=["status"])
+
+		partial = self.client.post(
+			"/api/accounts/payments/",
+			{
+				"enrollment": self.enrollment.id,
+				"amount": "500.00",
+				"payment_method": "upi",
+				"status": "paid",
+			},
+			format="json",
+		)
+		self.assertEqual(partial.status_code, 201)
+
+		dues_res = self.client.get("/api/accounts/payments/pending-dues/")
+		self.assertEqual(dues_res.status_code, 200)
+		self.assertEqual(dues_res.data["count"], 1)
+		self.assertEqual(dues_res.data["results"][0]["due_amount"], "680.00")
+
+		exp_res = self.client.post(
+			"/api/accounts/expenses/",
+			{
+				"title": "Gym Rent",
+				"category": "rent",
+				"amount": "200.00",
+				"expense_date": self.today.isoformat(),
+			},
+			format="json",
+		)
+		self.assertEqual(exp_res.status_code, 201)
+
+		chart_res = self.client.get("/api/accounts/expenses/income-vs-expense/?months=3")
+		self.assertEqual(chart_res.status_code, 200)
+		self.assertEqual(chart_res.data["total_income"], "500.00")
+		self.assertEqual(chart_res.data["total_expense"], "200.00")
+		self.assertEqual(chart_res.data["net_profit"], "300.00")
+
 
 
 

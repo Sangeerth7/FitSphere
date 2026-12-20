@@ -16,6 +16,7 @@ class _AdminEnrollmentsScreenState extends State<AdminEnrollmentsScreen> {
   static const List<String> _filters = [
     'all',
     'active',
+    'frozen',
     'pending_payment',
     'expired',
     'cancelled',
@@ -248,6 +249,142 @@ class _AdminEnrollmentsScreenState extends State<AdminEnrollmentsScreen> {
     gstCtrl.dispose();
   }
 
+  Future<void> _openFreezeSheet(Map<String, dynamic> enr) async {
+    final fromCtrl = TextEditingController(
+      text: DateTime.now().toIso8601String().split('T').first,
+    );
+    final untilCtrl = TextEditingController();
+    final reasonCtrl = TextEditingController();
+    var openEnded = false;
+    var saving = false;
+    String? modalError;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                20,
+                20,
+                MediaQuery.of(ctx).viewInsets.bottom + 24,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Freeze ${enr['member_name']}',
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                  TextField(
+                    controller: fromCtrl,
+                    decoration: const InputDecoration(labelText: 'Freeze Start (YYYY-MM-DD)'),
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Open-ended freeze'),
+                    subtitle: const Text('Blocks QR check-in until manually resumed'),
+                    value: openEnded,
+                    onChanged: (v) => setSheetState(() => openEnded = v),
+                  ),
+                  if (!openEnded) ...[
+                    TextField(
+                      controller: untilCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Freeze Until (YYYY-MM-DD) *',
+                        hintText: 'e.g. 2026-12-30',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  TextField(
+                    controller: reasonCtrl,
+                    decoration: const InputDecoration(labelText: 'Reason (optional)'),
+                  ),
+                  if (modalError != null) ...[
+                    const SizedBox(height: 8),
+                    StatusBanner(message: modalError!, isError: true),
+                  ],
+                  const SizedBox(height: 14),
+                  ElevatedButton(
+                    onPressed: saving
+                        ? null
+                        : () async {
+                            if (!openEnded && untilCtrl.text.trim().isEmpty) {
+                              setSheetState(() => modalError = 'Provide end date or select open-ended.');
+                              return;
+                            }
+                            setSheetState(() {
+                              saving = true;
+                              modalError = null;
+                            });
+                            try {
+                              await ApiClient.instance.dio.post(
+                                'enrollments/${enr['id']}/freeze/',
+                                data: {
+                                  'frozen_from': fromCtrl.text.trim(),
+                                  'frozen_until': openEnded ? null : untilCtrl.text.trim(),
+                                  'reason': reasonCtrl.text.trim(),
+                                },
+                              );
+                              if (!ctx.mounted) return;
+                              Navigator.pop(ctx);
+                              if (!mounted) return;
+                              setState(() => _message = 'Froze ${enr['member_name']}!');
+                              await _loadData();
+                            } catch (e) {
+                              setSheetState(() {
+                                saving = false;
+                                modalError = errorText(e, 'Freeze failed.');
+                              });
+                            }
+                          },
+                    child: Text(saving ? 'Freezing...' : 'Confirm Freeze'),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    fromCtrl.dispose();
+    untilCtrl.dispose();
+    reasonCtrl.dispose();
+  }
+
+  Future<void> _unfreeze(Map<String, dynamic> enr) async {
+    try {
+      await ApiClient.instance.dio.post('enrollments/${enr['id']}/unfreeze/');
+      if (!mounted) return;
+      setState(() => _message = 'Resumed ${enr['member_name']}!');
+      await _loadData();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = errorText(e, 'Unfreeze failed.'));
+    }
+  }
+
   Future<void> _renew(Map<String, dynamic> enr) async {
     try {
       await ApiClient.instance.dio.post('enrollments/${enr['id']}/renew/');
@@ -398,15 +535,40 @@ class _AdminEnrollmentsScreenState extends State<AdminEnrollmentsScreen> {
                           ],
                         ),
                         const SizedBox(height: 8),
+                        if (e['status'] == 'frozen') ...[
+                          Text(
+                            e['frozen_until'] != null
+                                ? 'Frozen until ${formatDate(e['frozen_until']?.toString())}'
+                                : 'Frozen (open-ended)',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.sky,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                        ],
                         Wrap(
                           spacing: 8,
                           children: [
+                            if (e['status'] == 'active')
+                              TextButton.icon(
+                                onPressed: () => _openFreezeSheet(e),
+                                icon: const Icon(Icons.pause_circle_outline, size: 17, color: AppColors.sky),
+                                label: const Text('Freeze', style: TextStyle(color: AppColors.sky)),
+                              ),
+                            if (e['status'] == 'frozen')
+                              TextButton.icon(
+                                onPressed: () => _unfreeze(e),
+                                icon: const Icon(Icons.play_circle_outline, size: 17, color: AppColors.primaryDark),
+                                label: const Text('Resume'),
+                              ),
                             TextButton.icon(
                               onPressed: () => _renew(e),
                               icon: const Icon(Icons.autorenew, size: 17),
                               label: const Text('Renew'),
                             ),
-                            if (e['status'] != 'active')
+                            if (e['status'] != 'active' && e['status'] != 'frozen')
                               TextButton.icon(
                                 onPressed: () => _updateStatus(e, 'active'),
                                 icon: const Icon(Icons.check_circle_outline, size: 17),

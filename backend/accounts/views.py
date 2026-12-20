@@ -34,6 +34,7 @@ from .models import (
     DietPlan,
     DietTemplate,
     Exercise,
+    Expense,
     FoodItem,
     GymSession,
     MealLog,
@@ -59,6 +60,7 @@ from .serializers import (
     DietPlanSerializer,
     DietTemplateSerializer,
     ExerciseSerializer,
+    ExpenseSerializer,
     FoodItemSerializer,
     GymSessionSerializer,
     LoginSerializer,
@@ -83,7 +85,13 @@ from .serializers import (
 from .services.adaptive_coach import apply_coach_adjustment, run_weekly_coach_sweep
 from .services.retention import build_retention_dashboard, send_retention_reminder
 from .services.ai_recommender import recommend_diet_with_ai, recommend_workout_with_ai
-from .services.membership import get_active_enrollment, sync_expired_enrollments
+from .services.membership import (
+    freeze_enrollment,
+    get_active_enrollment,
+    get_frozen_enrollment,
+    sync_expired_enrollments,
+    unfreeze_enrollment,
+)
 from .services.notifications import (
     broadcast_announcement,
     create_notification,
@@ -559,6 +567,58 @@ class MembershipEnrollmentViewSet(viewsets.ModelViewSet):
             status=status.HTTP_201_CREATED,
         )
 
+    @action(detail=True, methods=["post"], url_path="freeze", permission_classes=[IsAdmin])
+    def freeze(self, request, pk=None):
+        enrollment = self.get_object()
+        sync_expired_enrollments(member=enrollment.member)
+        enrollment.refresh_from_db()
+        if enrollment.status != "active":
+            raise ValidationError({"detail": "Only active memberships can be frozen."})
+
+        frozen_from_raw = request.data.get("frozen_from")
+        frozen_until_raw = request.data.get("frozen_until")
+        reason = (request.data.get("reason") or "").strip()
+
+        frozen_from = timezone.localdate()
+        if frozen_from_raw:
+            try:
+                frozen_from = date.fromisoformat(str(frozen_from_raw))
+            except ValueError as exc:
+                raise ValidationError({"frozen_from": "Use YYYY-MM-DD."}) from exc
+
+        frozen_until = None
+        if frozen_until_raw:
+            try:
+                frozen_until = date.fromisoformat(str(frozen_until_raw))
+            except ValueError as exc:
+                raise ValidationError({"frozen_until": "Use YYYY-MM-DD."}) from exc
+            if frozen_until < frozen_from:
+                raise ValidationError({"frozen_until": "Freeze end date cannot be before start date."})
+
+        freeze_enrollment(enrollment, frozen_from=frozen_from, frozen_until=frozen_until, reason=reason)
+        until_text = f"until {frozen_until.isoformat()}" if frozen_until else "open-ended"
+        create_notification(
+            enrollment.member.user,
+            category="membership",
+            title="Membership Frozen",
+            message=f"Your {enrollment.plan.name} membership is frozen ({until_text}).",
+        )
+        return Response(self.get_serializer(enrollment).data)
+
+    @action(detail=True, methods=["post"], url_path="unfreeze", permission_classes=[IsAdmin])
+    def unfreeze(self, request, pk=None):
+        enrollment = self.get_object()
+        if enrollment.status != "frozen":
+            raise ValidationError({"detail": "This enrollment is not currently frozen."})
+        unfreeze_enrollment(enrollment)
+        create_notification(
+            enrollment.member.user,
+            category="membership",
+            title="Membership Resumed",
+            message=f"Your {enrollment.plan.name} membership is active again (valid until {enrollment.end_date.isoformat()}).",
+        )
+        return Response(self.get_serializer(enrollment).data)
+
     def _guard_member(self, member):
         user = self.request.user
         if user.role == "member":
@@ -603,6 +663,39 @@ class PaymentViewSet(viewsets.ModelViewSet):
         if self.request.user.role != "admin":
             raise PermissionDenied("Only an admin can delete payments.")
         instance.delete()
+
+    @action(detail=False, methods=["get"], url_path="pending-dues", permission_classes=[IsAdmin])
+    def pending_dues(self, request):
+        sync_expired_enrollments()
+        rows = []
+        total_due = Decimal("0.00")
+        qs = (
+            MembershipEnrollment.objects.select_related("member__user", "plan")
+            .prefetch_related("payments")
+            .exclude(status="cancelled")
+            .order_by("end_date", "-id")
+        )
+        for en in qs:
+            due = en.due_amount
+            if due > Decimal("0.00"):
+                total_due += due
+                rows.append({
+                    "enrollment_id": en.id,
+                    "member_id": en.member_id,
+                    "member_name": en.member.user.username,
+                    "plan_name": en.plan.name,
+                    "status": en.status,
+                    "start_date": en.start_date.isoformat(),
+                    "end_date": en.end_date.isoformat(),
+                    "total_amount": str(en.total_amount),
+                    "paid_amount": str(en.paid_amount),
+                    "due_amount": str(due),
+                })
+        return Response({
+            "count": len(rows),
+            "total_due": str(total_due.quantize(Decimal("0.01"))),
+            "results": rows,
+        })
 
     @action(detail=True, methods=["post"], url_path="mark-paid", permission_classes=[IsAdmin])
     def mark_paid(self, request, pk=None):
@@ -1012,6 +1105,20 @@ class AttendanceViewSet(viewsets.ModelViewSet):
         now_time = now_local.time().replace(microsecond=0)
 
         sync_expired_enrollments(member=member)
+        frozen_enrollment = get_frozen_enrollment(member, today=today)
+        if frozen_enrollment is not None:
+            until_label = (
+                f"until {frozen_enrollment.frozen_until.isoformat()}"
+                if frozen_enrollment.frozen_until
+                else "open-ended"
+            )
+            raise ValidationError(
+                {
+                    "detail": (
+                        f"{member.user.username}'s membership is frozen ({until_label}) and cannot check in."
+                    )
+                }
+            )
         active_enrollment = get_active_enrollment(member)
         plan_name = active_enrollment.plan.name if active_enrollment else None
         plan_tier = active_enrollment.plan.tier if active_enrollment else None
@@ -2453,4 +2560,69 @@ class RetentionReminderView(APIView):
             "member_id": member.id,
             "username": member.user.username,
             "reminder_type": reminder_type,
+        })
+
+
+class ExpenseViewSet(viewsets.ModelViewSet):
+    serializer_class = ExpenseSerializer
+    permission_classes = [IsAdmin]
+
+    def get_queryset(self):
+        return Expense.objects.select_related("recorded_by").order_by("-expense_date", "-id")
+
+    def perform_create(self, serializer):
+        serializer.save(recorded_by=self.request.user)
+
+    @action(detail=False, methods=["get"], url_path="income-vs-expense")
+    def income_vs_expense(self, request):
+        try:
+            months = max(1, min(24, int(request.query_params.get("months", 6))))
+        except ValueError as exc:
+            raise ValidationError({"months": "Must be an integer from 1 to 24."}) from exc
+
+        today = timezone.localdate().replace(day=1)
+        month_keys = []
+        for offset in range(months - 1, -1, -1):
+            dt = today - relativedelta(months=offset)
+            month_keys.append(dt.strftime("%Y-%m"))
+        earliest = today - relativedelta(months=months - 1)
+
+        income_map = {
+            row["m"].strftime("%Y-%m"): Decimal(row["total"] or 0).quantize(Decimal("0.01"))
+            for row in Payment.objects.filter(status="paid", payment_date__gte=earliest)
+            .annotate(m=TruncMonth("payment_date"))
+            .values("m")
+            .annotate(total=Sum("amount"))
+            if row["m"] is not None
+        }
+        expense_map = {
+            row["m"].strftime("%Y-%m"): Decimal(row["total"] or 0).quantize(Decimal("0.01"))
+            for row in Expense.objects.filter(expense_date__gte=earliest)
+            .annotate(m=TruncMonth("expense_date"))
+            .values("m")
+            .annotate(total=Sum("amount"))
+            if row["m"] is not None
+        }
+
+        series = []
+        total_income = Decimal("0.00")
+        total_expense = Decimal("0.00")
+        for key in month_keys:
+            inc = income_map.get(key, Decimal("0.00"))
+            exp = expense_map.get(key, Decimal("0.00"))
+            total_income += inc
+            total_expense += exp
+            series.append({
+                "month": key,
+                "income": str(inc),
+                "expense": str(exp),
+                "net": str((inc - exp).quantize(Decimal("0.01"))),
+            })
+
+        return Response({
+            "months": months,
+            "total_income": str(total_income.quantize(Decimal("0.01"))),
+            "total_expense": str(total_expense.quantize(Decimal("0.01"))),
+            "net_profit": str((total_income - total_expense).quantize(Decimal("0.01"))),
+            "series": series,
         })

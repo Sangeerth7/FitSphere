@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FiCheckCircle, FiFileText, FiPlus, FiRefreshCw, FiSave } from "react-icons/fi";
+import { FiBarChart2, FiCheckCircle, FiFileText, FiPlus, FiRefreshCw, FiSave, FiTrash2 } from "react-icons/fi";
 import api from "../services/api";
 import { fetchAll } from "../services/lists";
 import Loading from "../components/Loading";
@@ -9,7 +9,9 @@ import Button from "../components/ui/Button";
 import PageHeader from "../components/ui/PageHeader";
 import Alert from "../components/ui/Alert";
 import Modal from "../components/ui/Modal";
+import StatCard from "../components/ui/StatCard";
 import { Field, SelectField } from "../components/ui/Field";
+import { titleCase } from "../utils/response";
 
 const blankPayment = { enrollment: "", amount: "", payment_method: "upi", status: "paid", notes: "" };
 const messageFrom = (err, fallback) =>
@@ -38,6 +40,10 @@ function methodBadge(method) {
 export default function Payments() {
   const [payments, setPayments] = useState([]);
   const [enrollments, setEnrollments] = useState([]);
+  const [dues, setDues] = useState([]);
+  const [expenses, setExpenses] = useState([]);
+  const [cashflow, setCashflow] = useState(null);
+  const [activeTab, setActiveTab] = useState("payments");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -45,17 +51,31 @@ export default function Payments() {
   const [form, setForm] = useState(blankPayment);
   const [receipt, setReceipt] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
+  const [expenseOpen, setExpenseOpen] = useState(false);
+  const [expenseForm, setExpenseForm] = useState({
+    title: "",
+    category: "rent",
+    amount: "",
+    expense_date: new Date().toISOString().slice(0, 10),
+    notes: "",
+  });
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const [pr, er] = await Promise.all([
+      const [pr, er, duesRes, expRows, flowRes] = await Promise.all([
         fetchAll("payments/"),
         fetchAll("enrollments/"),
+        api.get("payments/pending-dues/"),
+        fetchAll("expenses/"),
+        api.get("expenses/income-vs-expense/?months=6"),
       ]);
       setPayments(pr);
       setEnrollments(er);
+      setDues(duesRes.data?.results || []);
+      setExpenses(expRows);
+      setCashflow(flowRes.data);
     } catch (err) {
       setError(messageFrom(err, "Unable to load payment data."));
     } finally {
@@ -128,6 +148,56 @@ export default function Payments() {
       setError(messageFrom(err, "Unable to record payment."));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const openPartialForDue = (dueRow) => {
+    setForm({
+      ...blankPayment,
+      enrollment: String(dueRow.enrollment_id),
+      amount: String(dueRow.due_amount),
+      notes: "Partial / balance installment",
+    });
+    setError("");
+    setSuccess("");
+    setFormOpen(true);
+  };
+
+  const saveExpense = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setError("");
+    setSuccess("");
+    try {
+      await api.post("expenses/", {
+        ...expenseForm,
+        amount: Number(expenseForm.amount).toFixed(2),
+      });
+      setExpenseOpen(false);
+      setExpenseForm({
+        title: "",
+        category: "rent",
+        amount: "",
+        expense_date: new Date().toISOString().slice(0, 10),
+        notes: "",
+      });
+      setSuccess("Gym expense logged.");
+      await load();
+    } catch (err) {
+      setError(messageFrom(err, "Could not save expense."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const deleteExpense = async (id) => {
+    setError("");
+    try {
+      await api.delete(`expenses/${id}/`);
+      setSuccess("Expense deleted.");
+      await load();
+    } catch (err) {
+      setError(messageFrom(err, "Could not delete expense."));
     }
   };
 
@@ -217,6 +287,9 @@ export default function Payments() {
             <Button onClick={openForm}>
               <FiPlus size={15} /> Record payment
             </Button>
+            <Button variant="secondary" onClick={() => setExpenseOpen(true)}>
+              <FiPlus size={15} /> Log expense
+            </Button>
             <Button variant="secondary" onClick={load}>
               <FiRefreshCw size={14} /> Refresh
             </Button>
@@ -227,11 +300,118 @@ export default function Payments() {
       <Alert variant="error">{error}</Alert>
       <Alert variant="success">{success}</Alert>
 
-      <div className="overflow-hidden rounded-3xl border border-[#e6ece8] bg-white/95 shadow-[0_10px_28px_-14px_rgba(22,38,35,0.10)]">
-        {loading ? <div className="px-5"><Loading label="Loading payments…" /></div> : (
-          <Table rows={payments} columns={columns} empty="No payments found" />
-        )}
+      {cashflow && (
+        <div className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard icon={FiCheckCircle} label="6M Income" value={`₹${Number(cashflow.total_income || 0).toLocaleString()}`} />
+            <StatCard icon={FiBarChart2} label="6M Expenses" value={`₹${Number(cashflow.total_expense || 0).toLocaleString()}`} iconColor="bg-[#fdece6] text-[#c8563a]" />
+            <StatCard icon={FiBarChart2} label="Net Cashflow" value={`₹${Number(cashflow.net_profit || 0).toLocaleString()}`} iconColor="bg-[#e3f4f1] text-[#1d6e64]" />
+            <StatCard icon={FiFileText} label="Pending Dues" value={`${dues.length} member(s)`} iconColor="bg-amber-50 text-amber-700" />
+          </div>
+
+          <div className="rounded-3xl border border-[#e6ece8] bg-white/95 p-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#2a9d8f]">Cashflow</p>
+                <h2 className="font-display text-base font-extrabold text-[#162623]">Income vs Expense (Last 6 Months)</h2>
+              </div>
+              <div className="flex gap-4 text-xs font-bold">
+                <span className="inline-flex items-center gap-1.5 text-[#1d6e64]"><span className="h-2.5 w-2.5 rounded-full bg-[#2a9d8f]" /> Income</span>
+                <span className="inline-flex items-center gap-1.5 text-[#c8563a]"><span className="h-2.5 w-2.5 rounded-full bg-[#f28466]" /> Expense</span>
+              </div>
+            </div>
+            {(() => {
+              const series = cashflow.series || [];
+              const maxVal = Math.max(1, ...series.flatMap((s) => [Number(s.income), Number(s.expense)]));
+              return (
+                <div className="grid grid-cols-6 gap-3 items-end h-36 pt-4">
+                  {series.map((s) => {
+                    const incH = Math.max(4, Math.round((Number(s.income) / maxVal) * 100));
+                    const expH = Math.max(4, Math.round((Number(s.expense) / maxVal) * 100));
+                    return (
+                      <div key={s.month} className="flex flex-col items-center gap-1.5 h-full justify-end">
+                        <div className="flex items-end gap-1.5 h-24 w-full justify-center">
+                          <div title={`Income ₹${s.income}`} className="w-4 rounded-t-lg bg-[#2a9d8f]" style={{ height: `${incH}%` }} />
+                          <div title={`Expense ₹${s.expense}`} className="w-4 rounded-t-lg bg-[#f28466]" style={{ height: `${expH}%` }} />
+                        </div>
+                        <span className="text-[11px] font-bold text-[#4c5e5a]">{s.month.slice(2)}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
+      <div className="inline-flex rounded-full border border-[#e6ece8] bg-white p-1 shadow-sm">
+        {[
+          { key: "payments", label: `Payments (${payments.length})` },
+          { key: "dues", label: `Pending Dues (${dues.length})` },
+          { key: "expenses", label: `Expenses (${expenses.length})` },
+        ].map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => setActiveTab(t.key)}
+            className={`rounded-full px-4 py-1.5 text-xs font-bold transition ${
+              activeTab === t.key ? "bg-[#2a9d8f] text-white" : "text-[#5e716d] hover:text-[#162623]"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
+
+      {activeTab === "payments" ? (
+        <div className="overflow-hidden rounded-3xl border border-[#e6ece8] bg-white/95 shadow-[0_10px_28px_-14px_rgba(22,38,35,0.10)]">
+          {loading ? <div className="px-5"><Loading label="Loading payments…" /></div> : (
+            <Table rows={payments} columns={columns} empty="No payments found" />
+          )}
+        </div>
+      ) : activeTab === "dues" ? (
+        <div className="space-y-3">
+          {dues.length === 0 ? (
+            <div className="rounded-3xl border border-[#e6ece8] bg-white p-8 text-sm text-[#5e716d]">No pending dues right now.</div>
+          ) : dues.map((d) => (
+            <div key={d.enrollment_id} className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-[#e6ece8] bg-white p-5 shadow-sm">
+              <div>
+                <p className="font-display text-base font-extrabold text-[#162623]">{d.member_name} · {d.plan_name}</p>
+                <p className="text-xs text-[#5e716d]">
+                  Total ₹{Number(d.total_amount).toLocaleString()} · Paid ₹{Number(d.paid_amount).toLocaleString()} ·{" "}
+                  <span className="font-bold text-amber-600">Due ₹{Number(d.due_amount).toLocaleString()}</span>
+                </p>
+              </div>
+              <Button type="button" onClick={() => openPartialForDue(d)}>
+                <FiPlus size={14} /> Record Partial / Balance
+              </Button>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {expenses.length === 0 ? (
+            <div className="rounded-3xl border border-[#e6ece8] bg-white p-8 text-sm text-[#5e716d]">No expenses logged yet.</div>
+          ) : expenses.map((ex) => (
+            <div key={ex.id} className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-[#e6ece8] bg-white p-4 shadow-sm">
+              <div>
+                <div className="flex items-center gap-2">
+                  <p className="font-display text-sm font-extrabold text-[#162623]">{ex.title}</p>
+                  <Badge variant="amber">{titleCase(ex.category)}</Badge>
+                </div>
+                <p className="text-xs text-[#5e716d]">{ex.expense_date}{ex.notes ? ` · ${ex.notes}` : ""}</p>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className="font-display text-base font-extrabold text-[#c8563a]">₹{Number(ex.amount).toLocaleString()}</span>
+                <button onClick={() => deleteExpense(ex.id)} className="rounded-lg p-2 text-[#5e716d] hover:bg-rose-50 hover:text-rose-600">
+                  <FiTrash2 size={14} />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Record payment modal */}
       {formOpen && (
@@ -364,6 +544,32 @@ export default function Payments() {
           <div className="mt-4 flex justify-end border-t border-[#e6ece8] pt-4">
             <Button size="sm" onClick={() => setReceipt(null)}>Close</Button>
           </div>
+        </Modal>
+      )}
+
+      {expenseOpen && (
+        <Modal title="Log gym expense" eyebrow="Finance" onClose={() => setExpenseOpen(false)} size="sm">
+          <form onSubmit={saveExpense} className="space-y-4">
+            <Field label="Title *" value={expenseForm.title} onChange={(e) => setExpenseForm((p) => ({ ...p, title: e.target.value }))} required placeholder="Monthly Rent / Dumbbells" />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <SelectField label="Category" value={expenseForm.category} onChange={(e) => setExpenseForm((p) => ({ ...p, category: e.target.value }))}>
+                <option value="rent">Rent &amp; Facility</option>
+                <option value="salaries">Staff Salaries</option>
+                <option value="equipment">Equipment</option>
+                <option value="utilities">Utilities</option>
+                <option value="maintenance">Maintenance</option>
+                <option value="marketing">Marketing</option>
+                <option value="other">Other</option>
+              </SelectField>
+              <Field label="Amount (₹) *" type="number" min="1" step="0.01" value={expenseForm.amount} onChange={(e) => setExpenseForm((p) => ({ ...p, amount: e.target.value }))} required />
+            </div>
+            <Field label="Expense date" type="date" value={expenseForm.expense_date} onChange={(e) => setExpenseForm((p) => ({ ...p, expense_date: e.target.value }))} required />
+            <Field label="Notes" value={expenseForm.notes} onChange={(e) => setExpenseForm((p) => ({ ...p, notes: e.target.value }))} placeholder="Optional details" />
+            <div className="flex justify-end gap-2 border-t border-[#eff4f1] pt-4">
+              <Button type="button" variant="secondary" onClick={() => setExpenseOpen(false)}>Cancel</Button>
+              <Button type="submit" loading={saving}>Save Expense</Button>
+            </div>
+          </form>
         </Modal>
       )}
     </div>

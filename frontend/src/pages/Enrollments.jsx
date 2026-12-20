@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FiEdit2, FiHeart, FiPlus, FiRefreshCw, FiRotateCw, FiSave, FiTrash2 } from "react-icons/fi";
+import { FiEdit2, FiHeart, FiPauseCircle, FiPlayCircle, FiPlus, FiRefreshCw, FiRotateCw, FiSave, FiTrash2 } from "react-icons/fi";
 import api from "../services/api";
 import { fetchAll } from "../services/lists";
 import Loading from "../components/Loading";
@@ -29,6 +29,7 @@ const messageFrom = (err, fallback) =>
 function statusVariant(status) {
   switch (status?.toLowerCase()) {
     case "active":          return "teal";
+    case "frozen":          return "blue";
     case "pending_payment": return "amber";
     case "expired":         return "slate";
     case "cancelled":       return "red";
@@ -47,6 +48,8 @@ export default function Enrollments() {
   const [form, setForm] = useState(blankEnrollment);
   const [editingId, setEditingId] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
+  const [freezeTarget, setFreezeTarget] = useState(null);
+  const [freezeForm, setFreezeForm] = useState({ frozen_from: "", frozen_until: "", open_ended: false, reason: "" });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -178,6 +181,53 @@ export default function Enrollments() {
     }
   };
 
+  const openFreeze = (row) => {
+    setFreezeTarget(row);
+    setFreezeForm({
+      frozen_from: new Date().toISOString().slice(0, 10),
+      frozen_until: "",
+      open_ended: false,
+      reason: "",
+    });
+    setError("");
+    setSuccess("");
+  };
+
+  const submitFreeze = async (e) => {
+    e.preventDefault();
+    if (!freezeTarget) return;
+    setSaving(true);
+    setError("");
+    setSuccess("");
+    try {
+      const payload = {
+        frozen_from: freezeForm.frozen_from || undefined,
+        frozen_until: freezeForm.open_ended || !freezeForm.frozen_until ? null : freezeForm.frozen_until,
+        reason: freezeForm.reason,
+      };
+      await api.post(`enrollments/${freezeTarget.id}/freeze/`, payload);
+      setFreezeTarget(null);
+      setSuccess("Membership frozen cleanly (QR check-in blocked while frozen).");
+      await load();
+    } catch (err) {
+      setError(messageFrom(err, "Could not freeze enrollment."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUnfreeze = async (row) => {
+    setError("");
+    setSuccess("");
+    try {
+      const { data } = await api.post(`enrollments/${row.id}/unfreeze/`);
+      setSuccess(`Resumed enrollment #${row.id} (new end date: ${data.end_date}).`);
+      await load();
+    } catch (err) {
+      setError(messageFrom(err, "Could not unfreeze enrollment."));
+    }
+  };
+
   const remove = async (enrollment) => {
     if (!window.confirm(`Delete enrollment #${enrollment.id}?`)) return;
     setError("");
@@ -214,12 +264,35 @@ export default function Enrollments() {
         </div>
       ),
     },
-    { key: "status", label: "Status", render: (row) => <Badge variant={statusVariant(row.status)}>{titleCase(row.status)}</Badge> },
+    {
+      key: "status",
+      label: "Status",
+      render: (row) => (
+        <div>
+          <Badge variant={statusVariant(row.status)}>{titleCase(row.status)}</Badge>
+          {row.status === "frozen" && (
+            <p className="mt-1 text-[10px] font-semibold text-[#0b6cb5]">
+              {row.frozen_until ? `Until ${row.frozen_until}` : "Open-ended"}
+            </p>
+          )}
+        </div>
+      ),
+    },
     {
       key: "actions",
       label: "Actions",
       render: (row) => (
         <div className="flex gap-1">
+          {row.status === "active" && (
+            <button onClick={() => openFreeze(row)} title="Freeze membership" className="rounded-lg p-2 text-[#0b6cb5] hover:bg-sky-50 transition">
+              <FiPauseCircle size={14} />
+            </button>
+          )}
+          {row.status === "frozen" && (
+            <button onClick={() => handleUnfreeze(row)} title="Resume membership" className="rounded-lg p-2 text-[#2a9d8f] hover:bg-[#e3f4f1] transition">
+              <FiPlayCircle size={14} />
+            </button>
+          )}
           <button onClick={() => renew(row)} title="Renew enrollment" className="rounded-lg p-2 text-[#7a8b87] hover:bg-[#e3f4f1] hover:text-[#1d6e64] transition">
             <FiRotateCw size={14} />
           </button>
@@ -294,6 +367,7 @@ export default function Enrollments() {
               <SelectField label="Status" name="status" value={form.status} onChange={change}>
                 <option value="pending_payment">Pending Payment</option>
                 <option value="active">Active</option>
+                <option value="frozen">Frozen</option>
                 <option value="expired">Expired</option>
                 <option value="cancelled">Cancelled</option>
               </SelectField>
@@ -355,6 +429,52 @@ export default function Enrollments() {
               <Button type="submit" loading={saving}>
                 <FiSave size={14} /> {saving ? "Saving…" : "Save enrollment"}
               </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {freezeTarget && (
+        <Modal
+          title={`Freeze ${memberName(freezeTarget)}`}
+          eyebrow="Subscription Freeze"
+          onClose={() => setFreezeTarget(null)}
+          size="sm"
+        >
+          <form onSubmit={submitFreeze} className="space-y-4">
+            <Field
+              label="Freeze start date"
+              type="date"
+              value={freezeForm.frozen_from}
+              onChange={(e) => setFreezeForm((p) => ({ ...p, frozen_from: e.target.value }))}
+              required
+            />
+            <label className="flex items-center gap-2 text-sm font-semibold text-[#162623]">
+              <input
+                type="checkbox"
+                checked={freezeForm.open_ended}
+                onChange={(e) => setFreezeForm((p) => ({ ...p, open_ended: e.target.checked }))}
+              />
+              Open-ended freeze (manual resume later)
+            </label>
+            {!freezeForm.open_ended && (
+              <Field
+                label="Freeze until date"
+                type="date"
+                value={freezeForm.frozen_until}
+                onChange={(e) => setFreezeForm((p) => ({ ...p, frozen_until: e.target.value }))}
+                required
+              />
+            )}
+            <Field
+              label="Reason (optional)"
+              value={freezeForm.reason}
+              onChange={(e) => setFreezeForm((p) => ({ ...p, reason: e.target.value }))}
+              placeholder="Travel, exam, injury recovery..."
+            />
+            <div className="flex justify-end gap-2 border-t border-[#eff4f1] pt-4">
+              <Button type="button" variant="secondary" onClick={() => setFreezeTarget(null)}>Cancel</Button>
+              <Button type="submit" loading={saving}>Confirm Freeze</Button>
             </div>
           </form>
         </Modal>
