@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -81,6 +84,54 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
       setState(() {
         _exportingType = null;
         _error = errorText(e, 'Could not export $label CSV.');
+      });
+    }
+  }
+
+  Future<void> _exportPdf(String type, String label, {String? monthOverride}) async {
+    final monthParam = monthOverride ?? _selectedMonth;
+    setState(() {
+      _exportingType = '$type:pdf';
+      _error = null;
+      _message = null;
+    });
+    try {
+      final res = await ApiClient.instance.dio.get<List<int>>(
+        'reports/export/',
+        queryParameters: {
+          'type': type,
+          'export_format': 'pdf',
+          if (monthParam != 'all') 'month': monthParam,
+        },
+        options: Options(responseType: ResponseType.bytes),
+      );
+      if (!mounted) return;
+      final bytes = res.data ?? const <int>[];
+      setState(() => _exportingType = null);
+      if (bytes.isEmpty) {
+        setState(() => _message = 'No records available for $label PDF.');
+        return;
+      }
+      final fileTag = monthParam == 'all' ? 'all' : monthParam;
+      final fileName = 'fitsphere_${type}_$fileTag.pdf';
+      Directory targetDir = Directory.systemTemp;
+      try {
+        final androidDownload = Directory('/storage/emulated/0/Download');
+        if (Platform.isAndroid && await androidDownload.exists()) {
+          targetDir = androidDownload;
+        }
+      } catch (_) {}
+      final savedFile = File('${targetDir.path}${Platform.pathSeparator}$fileName');
+      await savedFile.writeAsBytes(bytes, flush: true);
+      if (!mounted) return;
+      setState(() {
+        _message = '$label PDF saved (${(bytes.length / 1024).toStringAsFixed(1)} KB) to ${savedFile.path}';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _exportingType = null;
+        _error = errorText(e, 'Could not export $label PDF.');
       });
     }
   }
@@ -501,6 +552,21 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
                                                 ),
                                         child: const Text('CSV'),
                                       ),
+                                      const SizedBox(width: 6),
+                                      OutlinedButton(
+                                        style: OutlinedButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                          minimumSize: Size.zero,
+                                        ),
+                                        onPressed: _exportingType != null
+                                            ? null
+                                            : () => _exportPdf(
+                                                  'monthly',
+                                                  '${row['month_label'] ?? row['month']}',
+                                                  monthOverride: row['month']?.toString(),
+                                                ),
+                                        child: const Text('PDF'),
+                                      ),
                                     ],
                                   ),
                                   Text(
@@ -527,7 +593,7 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const Text(
-                        'Export Gym Records (CSV)',
+                        'Export Gym Records (CSV & PDF)',
                         style: TextStyle(
                           fontSize: 15.5,
                           fontWeight: FontWeight.w800,
@@ -536,7 +602,7 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'Filter: ${_selectedMonth == 'all' ? 'All Months' : _selectedMonth} — preview and copy accounting-ready CSV sheets.',
+                        'Filter: ${_selectedMonth == 'all' ? 'All Months' : _selectedMonth} — preview CSV sheets or download printable ReportLab PDFs.',
                         style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
                       ),
                       const SizedBox(height: 12),
@@ -555,6 +621,16 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
                             ),
                           ),
                           ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(backgroundColor: AppColors.coral),
+                            onPressed: _exportingType != null
+                                ? null
+                                : () => _exportPdf('monthly', 'Monthly Summary'),
+                            icon: const Icon(Icons.picture_as_pdf_outlined, size: 17),
+                            label: Text(
+                              _exportingType == 'monthly:pdf' ? 'Saving...' : 'Monthly PDF',
+                            ),
+                          ),
+                          ElevatedButton.icon(
                             onPressed: _exportingType != null
                                 ? null
                                 : () => _exportCsv('payments', 'Payments'),
@@ -563,22 +639,40 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
                               _exportingType == 'payments' ? 'Loading...' : 'Payments CSV',
                             ),
                           ),
-                          OutlinedButton.icon(
+                          ElevatedButton.icon(
                             onPressed: _exportingType != null
                                 ? null
-                                : () => _exportCsv('enrollments', 'Enrollments'),
-                            icon: const Icon(Icons.card_membership_outlined, size: 17),
+                                : () => _exportPdf('payments', 'Payments'),
+                            icon: const Icon(Icons.picture_as_pdf_outlined, size: 17),
                             label: Text(
-                              _exportingType == 'enrollments' ? 'Loading...' : 'Enrollments CSV',
+                              _exportingType == 'payments:pdf' ? 'Saving...' : 'Payments PDF',
                             ),
                           ),
                           OutlinedButton.icon(
                             onPressed: _exportingType != null
                                 ? null
-                                : () => _exportCsv('attendance', 'Attendance'),
-                            icon: const Icon(Icons.fact_check_outlined, size: 17),
+                                : () => _exportPdf('enrollments', 'Enrollments'),
+                            icon: const Icon(Icons.picture_as_pdf_outlined, size: 17),
                             label: Text(
-                              _exportingType == 'attendance' ? 'Loading...' : 'Attendance CSV',
+                              _exportingType == 'enrollments:pdf' ? 'Saving...' : 'Enrollments PDF',
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: _exportingType != null
+                                ? null
+                                : () => _exportPdf('attendance', 'Attendance'),
+                            icon: const Icon(Icons.picture_as_pdf_outlined, size: 17),
+                            label: Text(
+                              _exportingType == 'attendance:pdf' ? 'Saving...' : 'Attendance PDF',
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: _exportingType != null
+                                ? null
+                                : () => _exportPdf('expenses', 'Expenses'),
+                            icon: const Icon(Icons.picture_as_pdf_outlined, size: 17),
+                            label: Text(
+                              _exportingType == 'expenses:pdf' ? 'Saving...' : 'Expenses PDF',
                             ),
                           ),
                         ],

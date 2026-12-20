@@ -58,13 +58,13 @@ export default function Reports() {
     };
   }, [selectedMonth]);
 
-  const downloadCsv = async (type, label, overrideMonth = selectedMonth) => {
-    const key = `${type}:${overrideMonth || "all"}`;
+  const downloadReport = async (type, label, overrideMonth = selectedMonth, fileFormat = "csv") => {
+    const key = `${type}:${overrideMonth || "all"}:${fileFormat}`;
     setExporting(key);
     setError("");
     setMessage("");
     try {
-      const params = { type };
+      const params = { type, export_format: fileFormat };
       if (overrideMonth && overrideMonth !== "all") {
         params.month = overrideMonth;
       }
@@ -72,23 +72,29 @@ export default function Reports() {
         params,
         responseType: "blob",
       });
-      const blob = new Blob([response.data], { type: "text/csv;charset=utf-8;" });
+      const mimeType = fileFormat === "pdf" ? "application/pdf" : "text/csv;charset=utf-8;";
+      const blob = new Blob([response.data], { type: mimeType });
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement("a");
       const tag = overrideMonth && overrideMonth !== "all" ? overrideMonth : "all";
       link.href = url;
-      link.setAttribute("download", `fitsphere_${type}_${tag}.csv`);
+      link.setAttribute("download", `fitsphere_${type}_${tag}.${fileFormat}`);
       document.body.appendChild(link);
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-      setMessage(`${label} CSV (${formatMonthLabel(tag)}) downloaded.`);
+      setMessage(`${label} ${fileFormat.toUpperCase()} (${formatMonthLabel(tag)}) downloaded.`);
     } catch (err) {
-      setError(errorText(err, `Could not export ${label} CSV.`));
+      setError(errorText(err, `Could not export ${label} ${fileFormat.toUpperCase()}.`));
     } finally {
       setExporting("");
     }
   };
+
+  const downloadCsv = (type, label, overrideMonth = selectedMonth) =>
+    downloadReport(type, label, overrideMonth, "csv");
+  const downloadPdf = (type, label, overrideMonth = selectedMonth) =>
+    downloadReport(type, label, overrideMonth, "pdf");
 
   const revenue = summary?.revenue || {};
   const memberships = summary?.memberships || {};
@@ -103,11 +109,11 @@ export default function Reports() {
     <div className="space-y-6">
       <PageHeader
         eyebrow="Admin Analytics"
-        title="Monthly Reports & CSV Exports"
+        title="Monthly Reports, CSV & PDF Exports"
         description={
           summary?.generated_on
             ? `Showing ${formatMonthLabel(selectedMonth)} metrics · Snapshot as of ${summary.generated_on}.`
-            : "Per-month revenue, enrollments, attendance & downloadable CSV exports."
+            : "Per-month revenue, enrollments, attendance & downloadable CSV / PDF reports."
         }
         action={
           <div className="flex flex-wrap gap-2">
@@ -117,37 +123,63 @@ export default function Reports() {
             <Button
               variant="coral"
               size="sm"
-              loading={exporting === `monthly:${selectedMonth}`}
+              loading={exporting === `monthly:${selectedMonth}:csv`}
               disabled={Boolean(exporting)}
               onClick={() => downloadCsv("monthly", "Monthly Summary")}
             >
-              <FiDownload size={13} /> Monthly Summary CSV
+              <FiDownload size={13} /> Monthly CSV
+            </Button>
+            <Button
+              variant="coral"
+              size="sm"
+              loading={exporting === `monthly:${selectedMonth}:pdf`}
+              disabled={Boolean(exporting)}
+              onClick={() => downloadPdf("monthly", "Monthly Summary")}
+            >
+              <FiDownload size={13} /> Monthly PDF
             </Button>
             <Button
               size="sm"
-              loading={exporting === `payments:${selectedMonth}`}
+              loading={exporting === `payments:${selectedMonth}:csv`}
               disabled={Boolean(exporting)}
               onClick={() => downloadCsv("payments", "Payments")}
             >
               <FiDownload size={13} /> Payments CSV
             </Button>
             <Button
-              variant="secondary"
               size="sm"
-              loading={exporting === `enrollments:${selectedMonth}`}
+              loading={exporting === `payments:${selectedMonth}:pdf`}
               disabled={Boolean(exporting)}
-              onClick={() => downloadCsv("enrollments", "Enrollments")}
+              onClick={() => downloadPdf("payments", "Payments")}
             >
-              <FiDownload size={13} /> Enrollments CSV
+              <FiDownload size={13} /> Payments PDF
             </Button>
             <Button
               variant="secondary"
               size="sm"
-              loading={exporting === `attendance:${selectedMonth}`}
+              loading={exporting === `enrollments:${selectedMonth}:pdf`}
               disabled={Boolean(exporting)}
-              onClick={() => downloadCsv("attendance", "Attendance")}
+              onClick={() => downloadPdf("enrollments", "Enrollments")}
             >
-              <FiDownload size={13} /> Attendance CSV
+              <FiDownload size={13} /> Enrollments PDF
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={exporting === `attendance:${selectedMonth}:pdf`}
+              disabled={Boolean(exporting)}
+              onClick={() => downloadPdf("attendance", "Attendance")}
+            >
+              <FiDownload size={13} /> Attendance PDF
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={exporting === `expenses:${selectedMonth}:pdf`}
+              disabled={Boolean(exporting)}
+              onClick={() => downloadPdf("expenses", "Expenses")}
+            >
+              <FiDownload size={13} /> Expenses PDF
             </Button>
           </div>
         }
@@ -312,7 +344,15 @@ export default function Reports() {
                           disabled={Boolean(exporting)}
                           onClick={() => downloadCsv("monthly", row.month_label, row.month)}
                         >
-                          <FiDownload size={12} /> Month
+                          <FiDownload size={12} /> CSV
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="coral"
+                          disabled={Boolean(exporting)}
+                          onClick={() => downloadPdf("monthly", row.month_label, row.month)}
+                        >
+                          <FiDownload size={12} /> PDF
                         </Button>
                         <Button
                           size="sm"

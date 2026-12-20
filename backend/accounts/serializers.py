@@ -42,6 +42,7 @@ from .models import (
     TrainerReview,
     User,
     WeeklyCoachSummary,
+    WorkoutLog,
     WorkoutPlan,
     WorkoutTemplate,
 )
@@ -1310,3 +1311,47 @@ class MemberGoalSerializer(serializers.ModelSerializer):
             "created_at",
         ]
         read_only_fields = ["member", "completed_at", "created_at"]
+
+
+class WorkoutLogSerializer(serializers.ModelSerializer):
+    member_name = serializers.CharField(source="member.user.username", read_only=True)
+    workout_plan_title = serializers.CharField(source="workout_plan.title", read_only=True, default="")
+
+    class Meta:
+        model = WorkoutLog
+        fields = [
+            "id",
+            "member",
+            "member_name",
+            "workout_plan",
+            "workout_plan_title",
+            "exercise",
+            "exercise_name",
+            "logged_date",
+            "sets_completed",
+            "reps_completed",
+            "weight_kg",
+            "estimated_1rm",
+            "is_pr",
+            "notes",
+            "created_at",
+        ]
+        read_only_fields = ["estimated_1rm", "is_pr", "created_at"]
+        extra_kwargs = {
+            "member": {"required": False},
+            "exercise_name": {"required": False, "allow_blank": True},
+        }
+
+    def validate(self, attrs):
+        exercise = attrs.get("exercise") or getattr(self.instance, "exercise", None)
+        if exercise is not None:
+            if not (attrs.get("exercise_name") or "").strip():
+                attrs["exercise_name"] = exercise.name
+            if not attrs.get("workout_plan"):
+                attrs["workout_plan"] = exercise.workout
+        name = (attrs.get("exercise_name") or getattr(self.instance, "exercise_name", "")).strip()
+        if not name:
+            raise serializers.ValidationError({"exercise_name": "Exercise name is required."})
+        attrs["exercise_name"] = name
+        return attrs
+

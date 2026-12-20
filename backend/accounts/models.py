@@ -1147,3 +1147,50 @@ class MemberGoal(models.Model):
     class Meta:
         ordering = ["target_date", "-id"]
 
+
+class WorkoutLog(models.Model):
+    member = models.ForeignKey(
+        Member,
+        on_delete=models.CASCADE,
+        related_name="workout_logs",
+    )
+    workout_plan = models.ForeignKey(
+        WorkoutPlan,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="logs",
+    )
+    exercise = models.ForeignKey(
+        Exercise,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="logs",
+    )
+    exercise_name = models.CharField(max_length=100)
+    logged_date = models.DateField(default=timezone.localdate)
+    sets_completed = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    reps_completed = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    weight_kg = models.DecimalField(
+        max_digits=6,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    estimated_1rm = models.DecimalField(
+        max_digits=7,
+        decimal_places=2,
+        default=Decimal("0.00"),
+    )
+    is_pr = models.BooleanField(default=False)
+    notes = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-logged_date", "-id"]
+
+    def __str__(self):
+        return f"{self.member.user.username} - {self.exercise_name} ({self.weight_kg} kg)"
+
+

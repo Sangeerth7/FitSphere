@@ -44,6 +44,7 @@ from .models import (
 	Trainer,
 	TrainerReview,
 	WeeklyCoachSummary,
+	WorkoutLog,
 	WorkoutPlan,
 )
 from .services.diet_recommender import (
@@ -2514,6 +2515,130 @@ class EngagementTests(TestCase):
 		self.assertEqual(photo_res.status_code, 201)
 		self.assertTrue(photo_res.data["image_url"])
 		self.client.delete(f"/api/accounts/progress-photos/{photo_res.data['id']}/")
+
+
+class ReportsPdfAndWorkoutLogTests(TestCase):
+	def setUp(self):
+		User = get_user_model()
+		self.client = APIClient()
+		self.admin = User.objects.create_user(
+			username="pdf-admin", password="StrongPassword123!", role="admin"
+		)
+		self.trainer_user = User.objects.create_user(
+			username="pdf-trainer", password="StrongPassword123!", role="trainer"
+		)
+		self.trainer = Trainer.objects.create(
+			user=self.trainer_user,
+			specialization="Strength",
+			experience=6,
+			qualification="CSCS",
+			salary=Decimal("32000.00"),
+		)
+		self.member_user = User.objects.create_user(
+			username="pr-member", password="StrongPassword123!", role="member"
+		)
+		self.member = Member.objects.create(
+			user=self.member_user,
+			assigned_trainer=self.trainer,
+			phone="9876500112",
+		)
+		self.plan = MembershipPlan.objects.create(
+			name="Pro Gold", tier="gold", price=Decimal("2500.00"), duration_months=1, active=True
+		)
+		today = timezone.localdate()
+		self.enrollment = MembershipEnrollment.objects.create(
+			member=self.member,
+			plan=self.plan,
+			start_date=today,
+			end_date=today + timedelta(days=30),
+			status="active",
+		)
+		Payment.objects.create(
+			enrollment=self.enrollment,
+			amount=Decimal("2500.00"),
+			payment_method="upi",
+			status="paid",
+			payment_date=today,
+		)
+		Expense.objects.create(
+			title="Electricity Bill",
+			category="utilities",
+			amount=Decimal("4200.00"),
+			expense_date=today,
+			recorded_by=self.admin,
+		)
+		self.workout = WorkoutPlan.objects.create(
+			trainer=self.trainer,
+			member=self.member,
+			title="Upper Body Strength",
+			description="Compound lifts",
+		)
+		self.bench = Exercise.objects.create(
+			workout=self.workout,
+			name="Barbell Bench Press",
+			sets=4,
+			reps=8,
+			rest_seconds=90,
+		)
+
+	def test_pdf_report_exports(self):
+		self.client.force_authenticate(user=self.admin)
+		for report_type in ("monthly", "payments", "enrollments", "attendance", "expenses"):
+			res = self.client.get(f"/api/accounts/reports/export/?type={report_type}&format=pdf")
+			self.assertEqual(res.status_code, 200)
+			self.assertEqual(res["Content-Type"], "application/pdf")
+			self.assertTrue(res.content.startswith(b"%PDF"))
+
+	def test_workout_logging_and_personal_records(self):
+		self.client.force_authenticate(user=self.member_user)
+		log1 = self.client.post(
+			"/api/accounts/workout-logs/",
+			{
+				"exercise": self.bench.id,
+				"sets_completed": 4,
+				"reps_completed": 8,
+				"weight_kg": "60.00",
+				"notes": "Felt strong",
+			},
+			format="json",
+		)
+		self.assertEqual(log1.status_code, 201)
+		self.assertEqual(log1.data["exercise_name"], "Barbell Bench Press")
+		self.assertTrue(log1.data["is_pr"])
+		self.assertEqual(Decimal(str(log1.data["estimated_1rm"])), Decimal("76.00"))
+
+		log2 = self.client.post(
+			"/api/accounts/workout-logs/",
+			{
+				"exercise": self.bench.id,
+				"sets_completed": 4,
+				"reps_completed": 6,
+				"weight_kg": "55.00",
+			},
+			format="json",
+		)
+		self.assertEqual(log2.status_code, 201)
+		self.assertFalse(log2.data["is_pr"])
+
+		log3 = self.client.post(
+			"/api/accounts/workout-logs/",
+			{
+				"exercise": self.bench.id,
+				"sets_completed": 3,
+				"reps_completed": 5,
+				"weight_kg": "70.00",
+			},
+			format="json",
+		)
+		self.assertEqual(log3.status_code, 201)
+		self.assertTrue(log3.data["is_pr"])
+
+		prs = self.client.get("/api/accounts/workout-logs/personal-records/")
+		self.assertEqual(prs.status_code, 200)
+		self.assertEqual(len(prs.data), 1)
+		self.assertEqual(prs.data[0]["exercise_name"], "Barbell Bench Press")
+		self.assertEqual(Decimal(str(prs.data[0]["best_weight_kg"])), Decimal("70.00"))
+		self.assertEqual(prs.data[0]["total_logs"], 3)
 
 
 

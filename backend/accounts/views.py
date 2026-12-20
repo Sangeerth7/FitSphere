@@ -22,6 +22,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, BasePermission, IsAuthenticated
+from rest_framework.renderers import BaseRenderer, JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -56,6 +57,7 @@ from .models import (
     TrainerReview,
     User,
     WeeklyCoachSummary,
+    WorkoutLog,
     WorkoutPlan,
     WorkoutTemplate,
 )
@@ -92,12 +94,14 @@ from .serializers import (
     TrainerReviewSerializer,
     TrainerSerializer,
     WeeklyCoachSummarySerializer,
+    WorkoutLogSerializer,
     WorkoutPlanSerializer,
     WorkoutTemplateSerializer,
     record_progress_snapshot,
 )
 from .services.adaptive_coach import apply_coach_adjustment, run_weekly_coach_sweep
 from .services.engagement import evaluate_member_badges, promote_next_waitlisted
+from .services.pdf_reports import build_report_pdf
 from .services.retention import build_retention_dashboard, send_retention_reminder
 from .services.ai_recommender import recommend_diet_with_ai, recommend_workout_with_ai
 from .services.membership import (
@@ -2302,38 +2306,54 @@ class AdminReportsSummaryView(APIView):
         })
 
 
+class _ReportPdfRenderer(BaseRenderer):
+    media_type = "application/pdf"
+    format = "pdf"
+    charset = None
+
+    def render(self, data, accepted_media_type=None, renderer_context=None):
+        return data
+
+
+class _ReportCsvRenderer(BaseRenderer):
+    media_type = "text/csv"
+    format = "csv"
+
+    def render(self, data, accepted_media_type=None, renderer_context=None):
+        return data
+
+
 class AdminReportsExportView(APIView):
     permission_classes = [IsAdmin]
+    renderer_classes = [JSONRenderer, _ReportCsvRenderer, _ReportPdfRenderer]
 
-    def get(self, request):
-        report_type = (request.query_params.get("type") or "payments").strip().lower()
-        month_key, start_dt, end_dt = _parse_month_window(request.query_params.get("month"))
-        file_suffix = month_key or "all"
-
-        buffer = io.StringIO()
-        writer = csv.writer(buffer)
-
+    def _collect_report(self, report_type, month_key, start_dt, end_dt):
         if report_type == "monthly":
             monthly_rows, _ = _build_monthly_breakdown(timezone.localdate(), selected_month=month_key)
-            writer.writerow([
+            headers = [
                 "Month", "Month Label", "Collected Revenue (INR)", "Pending Dues (INR)",
                 "Paid Transactions", "New Enrollments", "Present Check-Ins",
                 "Absent Logs", "New Members",
-            ])
-            for row in monthly_rows:
-                writer.writerow([
+            ]
+            rows = [
+                [
                     row["month"], row["month_label"], row["collected"], row["pending"],
                     row["paid_transactions"], row["enrollments"], row["attendance_present"],
                     row["attendance_absent"], row["new_members"],
-                ])
-        elif report_type == "enrollments":
+                ]
+                for row in monthly_rows
+            ]
+            return "monthly", "FitSphere Monthly Summary Report", headers, rows
+
+        if report_type == "enrollments":
             qs = MembershipEnrollment.objects.select_related("member__user", "plan")
             if start_dt and end_dt:
                 qs = qs.filter(start_date__range=(start_dt, end_dt))
-            writer.writerow([
+            headers = [
                 "ID", "Member", "Plan", "Tier", "Start Date", "End Date",
                 "Status", "Subtotal", "Discount", "GST", "Total", "Paid", "Due",
-            ])
+            ]
+            rows = []
             for (
                 eid, username, plan_name, tier, s_date, e_date,
                 e_status, plan_price, discount, gst_rate, paid_sum,
@@ -2351,38 +2371,90 @@ class AdminReportsExportView(APIView):
                 total = (taxable + gst).quantize(Decimal("0.01"))
                 paid = Decimal(paid_sum or 0).quantize(Decimal("0.01"))
                 due = max(Decimal("0.00"), total - paid).quantize(Decimal("0.01"))
-                writer.writerow([
+                rows.append([
                     _csv_cell(eid), _csv_cell(username), _csv_cell(plan_name),
                     _csv_cell(tier), _csv_cell(s_date), _csv_cell(e_date),
                     _csv_cell(e_status), subtotal, disc, gst, total, paid, due,
                 ])
-        elif report_type == "attendance":
+            return "enrollments", "FitSphere Enrollments Report", headers, rows
+
+        if report_type == "attendance":
             qs = Attendance.objects.select_related("member__user")
             if start_dt and end_dt:
                 qs = qs.filter(date__range=(start_dt, end_dt))
-            writer.writerow(["ID", "Member", "Date", "Check In", "Check Out", "Status"])
-            for row in qs.order_by("-date", "-id").values_list(
-                "id", "member__user__username", "date", "check_in", "check_out", "status"
-            ).iterator(chunk_size=500):
-                writer.writerow([_csv_cell(v) for v in row])
-        else:
-            report_type = "payments"
-            qs = Payment.objects.select_related("enrollment__member__user", "enrollment__plan")
+            headers = ["ID", "Member", "Date", "Check In", "Check Out", "Status"]
+            rows = [
+                [_csv_cell(v) for v in row]
+                for row in qs.order_by("-date", "-id").values_list(
+                    "id", "member__user__username", "date", "check_in", "check_out", "status"
+                ).iterator(chunk_size=500)
+            ]
+            return "attendance", "FitSphere Attendance Report", headers, rows
+
+        if report_type == "expenses":
+            qs = Expense.objects.select_related("recorded_by")
             if start_dt and end_dt:
-                qs = qs.filter(payment_date__range=(start_dt, end_dt))
-            writer.writerow([
-                "Receipt", "Transaction ID", "Member", "Plan", "Amount",
-                "Method", "Status", "Payment Date", "Gateway Order",
-            ])
+                qs = qs.filter(expense_date__range=(start_dt, end_dt))
+            headers = ["ID", "Title", "Category", "Amount (INR)", "Expense Date", "Recorded By", "Notes"]
+            rows = [
+                [_csv_cell(v) for v in row]
+                for row in qs.order_by("-expense_date", "-id").values_list(
+                    "id", "title", "category", "amount", "expense_date", "recorded_by__username", "notes"
+                ).iterator(chunk_size=500)
+            ]
+            return "expenses", "FitSphere Gym Expenses Report", headers, rows
+
+        qs = Payment.objects.select_related("enrollment__member__user", "enrollment__plan")
+        if start_dt and end_dt:
+            qs = qs.filter(payment_date__range=(start_dt, end_dt))
+        headers = [
+            "Receipt", "Transaction ID", "Member", "Plan", "Amount",
+            "Method", "Status", "Payment Date", "Gateway Order",
+        ]
+        rows = [
+            [_csv_cell(v) for v in row]
             for row in qs.order_by("-payment_date", "-created_at").values_list(
                 "receipt_number", "transaction_id", "enrollment__member__user__username",
                 "enrollment__plan__name", "amount", "payment_method", "status",
                 "payment_date", "gateway_order_id",
-            ).iterator(chunk_size=500):
-                writer.writerow([_csv_cell(v) for v in row])
+            ).iterator(chunk_size=500)
+        ]
+        return "payments", "FitSphere Payments Report", headers, rows
+
+    def get(self, request):
+        report_type = (request.query_params.get("type") or "payments").strip().lower()
+        export_format = (
+            request.query_params.get("export_format")
+            or request.query_params.get("format")
+            or "csv"
+        ).strip().lower()
+        month_key, start_dt, end_dt = _parse_month_window(request.query_params.get("month"))
+        file_suffix = month_key or "all"
+
+        normalized_type, title, headers, rows = self._collect_report(
+            report_type, month_key, start_dt, end_dt
+        )
+
+        if export_format == "pdf":
+            period_label = month_key or "All Time"
+            subtitle = f"Period: {period_label} | Generated: {timezone.localdate()} | Rows: {len(rows)}"
+            pdf_bytes = build_report_pdf(title, subtitle, headers, rows)
+            response = HttpResponse(pdf_bytes, content_type="application/pdf")
+            response["Content-Disposition"] = (
+                f'attachment; filename="fitsphere_{normalized_type}_{file_suffix}.pdf"'
+            )
+            return response
+
+        buffer = io.StringIO()
+        writer = csv.writer(buffer)
+        writer.writerow(headers)
+        for row in rows:
+            writer.writerow(row)
 
         response = HttpResponse(buffer.getvalue(), content_type="text/csv; charset=utf-8")
-        response["Content-Disposition"] = f'attachment; filename="fitsphere_{report_type}_{file_suffix}.csv"'
+        response["Content-Disposition"] = (
+            f'attachment; filename="fitsphere_{normalized_type}_{file_suffix}.csv"'
+        )
         return response
 
 
@@ -2893,3 +2965,111 @@ class MemberGoalViewSet(viewsets.ModelViewSet):
         if self.request.user.role == "member" and instance.member.user_id != self.request.user.id:
             raise PermissionDenied("You can only delete your own goals.")
         instance.delete()
+
+
+def _compute_epley_1rm(weight_kg, reps):
+    w = Decimal(weight_kg or 0)
+    r = int(reps or 0)
+    if w <= 0 or r <= 0:
+        return Decimal("0.00")
+    if r == 1:
+        return w.quantize(Decimal("0.01"))
+    return (w * (Decimal("1.00") + Decimal(r) / Decimal("30.00"))).quantize(Decimal("0.01"))
+
+
+class WorkoutLogViewSet(viewsets.ModelViewSet):
+    serializer_class = WorkoutLogSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        qs = WorkoutLog.objects.select_related("member__user", "workout_plan", "exercise").order_by(
+            "-logged_date", "-id"
+        )
+        user = self.request.user
+        if user.role == "member":
+            qs = qs.filter(member__user=user)
+        elif user.role == "trainer":
+            trainer = _related(user, "trainer_profile")
+            qs = qs.filter(member__assigned_trainer=trainer) if trainer else qs.none()
+        member_id = self.request.query_params.get("member")
+        if member_id and user.role in ("admin", "trainer"):
+            qs = qs.filter(member_id=member_id)
+        exercise_name = (self.request.query_params.get("exercise_name") or "").strip()
+        if exercise_name:
+            qs = qs.filter(exercise_name__iexact=exercise_name)
+        return qs
+
+    def perform_create(self, serializer):
+        user = self.request.user
+        if user.role == "member":
+            member = _related(user, "member_profile")
+            if member is None:
+                raise PermissionDenied("No member profile found.")
+        else:
+            member = serializer.validated_data.get("member")
+            if member is None:
+                raise ValidationError({"member": "Member is required when trainer/admin logs a workout."})
+
+        weight_kg = Decimal(serializer.validated_data.get("weight_kg") or 0).quantize(Decimal("0.01"))
+        reps_completed = int(serializer.validated_data.get("reps_completed") or 1)
+        exercise_name = serializer.validated_data["exercise_name"]
+        est_1rm = _compute_epley_1rm(weight_kg, reps_completed)
+
+        prior_qs = WorkoutLog.objects.filter(
+            member=member,
+            exercise_name__iexact=exercise_name,
+            weight_kg__gt=0,
+        )
+        is_pr = False
+        if weight_kg > 0:
+            best_prior_weight = max((row.weight_kg for row in prior_qs), default=Decimal("0.00"))
+            best_prior_1rm = max((row.estimated_1rm for row in prior_qs), default=Decimal("0.00"))
+            is_pr = (not prior_qs.exists()) or weight_kg > best_prior_weight or est_1rm > best_prior_1rm
+
+        serializer.save(
+            member=member,
+            weight_kg=weight_kg,
+            estimated_1rm=est_1rm,
+            is_pr=is_pr,
+        )
+
+    def perform_destroy(self, instance):
+        if self.request.user.role == "member" and instance.member.user_id != self.request.user.id:
+            raise PermissionDenied("You can only delete your own workout logs.")
+        instance.delete()
+
+    @action(detail=False, methods=["get"], url_path="personal-records")
+    def personal_records(self, request):
+        user = request.user
+        if user.role == "member":
+            member = _related(user, "member_profile")
+            if member is None:
+                return Response([])
+            logs = WorkoutLog.objects.filter(member=member)
+        else:
+            logs = self.get_queryset()
+        grouped = {}
+        for log in logs.order_by("-weight_kg", "-estimated_1rm", "-logged_date", "-id"):
+            key = log.exercise_name.strip().lower()
+            entry = grouped.get(key)
+            if entry is None:
+                grouped[key] = {
+                    "exercise_name": log.exercise_name,
+                    "best_weight_kg": log.weight_kg,
+                    "best_estimated_1rm": log.estimated_1rm,
+                    "best_sets": log.sets_completed,
+                    "best_reps": log.reps_completed,
+                    "achieved_on": log.logged_date,
+                    "total_logs": 1,
+                }
+            else:
+                entry["total_logs"] += 1
+                if log.estimated_1rm > entry["best_estimated_1rm"]:
+                    entry["best_estimated_1rm"] = log.estimated_1rm
+        results = sorted(
+            grouped.values(),
+            key=lambda item: (item["best_weight_kg"], item["best_estimated_1rm"]),
+            reverse=True,
+        )
+        return Response(results)
+
